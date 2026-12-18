@@ -31,19 +31,19 @@ def compare_mappings():
 
     mismatches = 0
     with open(output_file, "w") as out:
-        for sony_frame in sorted(raw_map.keys(), key=int):
-            raw_zed = raw_map[sony_frame]
-            smooth_zed = smooth_map[str(sony_frame)]
+        for plate_frame in sorted(raw_map.keys(), key=int):
+            raw_zed = raw_map[plate_frame]
+            smooth_zed = smooth_map[str(plate_frame)]
 
-            sony_str = f"{int(sony_frame):05d}"
+            plate_str = f"{int(plate_frame):05d}"
             raw_str = f"{raw_zed:05d}"
 
             if raw_zed == smooth_zed:
-                out.write(f"Sony Frame {sony_str} -> ZED Frame {raw_str}\n\n")
+                out.write(f"Plate Frame {plate_str} -> ZED Frame {raw_str}\n\n")
             else:
                 smooth_str = f"{smooth_zed:05d}"
                 out.write(
-                    f"Sony Frame {sony_str} -> ZED Frame {raw_str}-> Smoothed {smooth_str}\n\n"
+                    f"Plate Frame {plate_str} -> ZED Frame {raw_str}-> Smoothed {smooth_str}\n\n"
                 )
                 mismatches += 1
 

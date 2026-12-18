@@ -1,7 +1,7 @@
 # temporal_alignment/compile_dataset.py
 """
 Temporal alignment, last step: copies the mapped frame pairs into
-data/synced/<dataset>/, named by the 1-based Sony frame number.
+data/synced/<dataset>/, named by the 1-based plate frame number.
 
 Changes from the earlier version
 --------------------------------
@@ -10,7 +10,7 @@ Changes from the earlier version
   mapping or window would stay in data/synced and be picked up by the
   spatial alignment.
 * When sync_frames.py wrote frame_mapping_detail.csv, a synced_index.csv is
-  written next to the frames: synced file name, extracted Sony and ZED
+  written next to the frames: synced file name, extracted plate camera and ZED
   indices, the times of both frames and their residual.
 """
 
@@ -23,7 +23,7 @@ import shutil
 
 from tqdm import tqdm
 
-SUBDIRS = ("sony_rgb", "zed_rgb", "zed_depth", "zed_confidence")
+SUBDIRS = ("plate_rgb", "zed_rgb", "zed_depth", "zed_confidence")
 
 
 def parse_arguments():
@@ -94,17 +94,17 @@ def compile_dataset():
     if os.path.isfile(detail_path):
         with open(detail_path, newline="") as f:
             for row in csv.DictReader(f):
-                detail[int(row["sony_saved_index"]) + 1] = row
+                detail[int(row["plate_saved_index"]) + 1] = row
 
     print(f"Copying files to form unified dataset at data/synced/{args.dataset}/...")
     copied, skipped = 0, 0
     index_rows = []
-    for sony_frame_str, zed_frame_int in tqdm(mapping.items()):
-        sony_idx = int(sony_frame_str) - 1
+    for plate_frame_str, zed_frame_int in tqdm(mapping.items()):
+        plate_idx = int(plate_frame_str) - 1
         zed_idx = int(zed_frame_int) - 1
 
         if (
-            sony_idx >= len(files["sony_rgb"])
+            plate_idx >= len(files["plate_rgb"])
             or zed_idx >= len(files["zed_rgb"])
             or zed_idx >= len(files["zed_depth"])
             or (has_confidence and zed_idx >= len(files["zed_confidence"]))
@@ -112,9 +112,9 @@ def compile_dataset():
             skipped += 1
             continue
 
-        new_filename = f"{int(sony_frame_str):05d}.png"
+        new_filename = f"{int(plate_frame_str):05d}.png"
         shutil.copy2(
-            files["sony_rgb"][sony_idx], os.path.join(dst["sony_rgb"], new_filename)
+            files["plate_rgb"][plate_idx], os.path.join(dst["plate_rgb"], new_filename)
         )
         shutil.copy2(
             files["zed_rgb"][zed_idx], os.path.join(dst["zed_rgb"], new_filename)
@@ -129,13 +129,13 @@ def compile_dataset():
             )
         copied += 1
 
-        row = detail.get(int(sony_frame_str))
+        row = detail.get(int(plate_frame_str))
         index_rows.append(
             [
                 new_filename,
-                sony_idx,
+                plate_idx,
                 zed_idx,
-                row["sony_time_s"] if row else "",
+                row["plate_time_s"] if row else "",
                 row["zed_time_s"] if row else "",
                 row["residual_ms"] if row else "",
             ]
@@ -146,9 +146,9 @@ def compile_dataset():
         w.writerow(
             [
                 "synced_file",
-                "sony_extracted_index",
+                "plate_extracted_index",
                 "zed_extracted_index",
-                "sony_time_s",
+                "plate_time_s",
                 "zed_time_s",
                 "residual_ms",
             ]

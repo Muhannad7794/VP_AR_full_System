@@ -1,16 +1,16 @@
 """
-calibrate_sony_intrinsics.py
+calibrate_plate_intrinsics.py
 ============================
 Step 2 of the spatial alignment pipeline.
 
-Estimates the Sony intrinsics from Sony frames alone. The ZED does not need
+Estimates the plate camera intrinsics from plate frames alone. The ZED does not need
 to see the board in these frames and no temporal pairing is involved, so
-close-range views and views at the edges of the Sony frame (which the ZED
+close-range views and views at the edges of the plate frame (which the ZED
 cannot share) are all usable.
 
 Method
 ------
-1. Usable and still Sony frames are grouped into holds (one board pose each)
+1. Usable and still plate frames are grouped into holds (one board pose each)
    and one representative frame is taken per hold.
 2. A diversity ordering over board position, distance and tilt splits the
    holds into a calibration set and a held-out test set that both span the
@@ -46,17 +46,17 @@ Method
    focal length without it. A warning is printed when the selected model's
    focal length differs from the pinhole fit by more than
    FOCAL_DISAGREEMENT_WARN. Cameras that correct their lens distortion
-   internally (for example the Sony with Distortion Comp. on Auto) deliver a
+   internally (for example a Sony ZV-E10 II with Distortion Comp. on Auto) deliver a
    near-pinhole image; for them the model can be fixed with --model pinhole.
 
 Outputs:
-    data/json_output/<dataset>/sony_intrinsics.json
-    data/plots/<dataset>/spatial/sony_intrinsics_models.png
-    data/plots/<dataset>/spatial/sony_intrinsics_coverage.png
-    data/plots/<dataset>/spatial/sony_runtime_displacement.png
+    data/json_output/<dataset>/plate_intrinsics.json
+    data/plots/<dataset>/spatial/plate_intrinsics_models.png
+    data/plots/<dataset>/spatial/plate_intrinsics_coverage.png
+    data/plots/<dataset>/spatial/plate_runtime_displacement.png
 
 Usage:
-    python3 spatial_alignment/calibrate_sony_intrinsics.py --dataset <name>
+    python3 spatial_alignment/calibrate_plate_intrinsics.py --dataset <name>
         [--max-views 40] [--exclude frames.txt] [--include frames.txt]
         [--model pinhole|k1|k1_k2|k1_k2_tangential|k1_k2_k3_tangential]
 """
@@ -185,7 +185,7 @@ def plot_models(results, chosen, out):
         [n + (" (selected)" if n == chosen else "") for n in names], rotation=15
     )
     ax.set_ylabel("RMS reprojection error (px)")
-    ax.set_title("Sony distortion model comparison")
+    ax.set_title("Plate camera distortion model comparison")
     ax.legend()
     ax.grid(alpha=0.3, axis="y")
     plt.tight_layout()
@@ -205,7 +205,7 @@ def plot_coverage(calib_img, test_img, image_size, out):
     ax.set_xlim(0, image_size[0])
     ax.set_ylim(image_size[1], 0)
     ax.set_aspect("equal")
-    ax.set_title("Sony corner coverage (intrinsics step)")
+    ax.set_title("Plate corner coverage (intrinsics step)")
     ax.legend(loc="upper right", markerscale=6)
     plt.tight_layout()
     plt.savefig(out, dpi=130)
@@ -227,7 +227,7 @@ def plot_displacement(disp, stats, image_size, out):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Estimate the Sony intrinsics from Sony-only views."
+        description="Estimate the plate camera intrinsics from plate-only views."
     )
     parser.add_argument("--dataset", required=True)
     parser.add_argument(
@@ -251,37 +251,37 @@ def main():
     p = cc.paths(args.dataset)
     det = cc.load_json(p["detections"], "inspect_detections.py")
     frames = det["frames"]
-    image_size = tuple(det["meta"]["image_size"]["sony"])
+    image_size = tuple(det["meta"]["image_size"]["plate"])
     corners_3d = cc.board_corners_3d()
     excluded = read_name_list(args.exclude)
     forced = read_name_list(args.include)
 
-    print(f"\n{'=' * 60}\n  Sony intrinsics - dataset: {args.dataset}\n{'=' * 60}\n")
+    print(f"\n{'=' * 60}\n  Plate camera intrinsics - dataset: {args.dataset}\n{'=' * 60}\n")
 
     by_index = {cc.frame_index(n): frames[n] for n in frames}
     candidates = sorted(
         cc.frame_index(n)
         for n, f in frames.items()
-        if f["still"]["sony"] and n not in excluded
+        if f["still"]["plate"] and n not in excluded
     )
-    holds = cc.build_holds(candidates, by_index, "sony")
+    holds = cc.build_holds(candidates, by_index, "plate")
     reps = [
-        cc.hold_representative(h, lambda i: len(by_index[i]["sony"]["ids"]))
+        cc.hold_representative(h, lambda i: len(by_index[i]["plate"]["ids"]))
         for h in holds
     ]
     names = [f"{i:05d}" for i in reps]
     for name in forced:
-        if name in frames and frames[name]["usable"]["sony"] and name not in names:
+        if name in frames and frames[name]["usable"]["plate"] and name not in names:
             names.append(name)
     print(
-        f"  Still Sony frames: {len(candidates)}  ->  holds (distinct poses): {len(holds)}"
+        f"  Still plate frames: {len(candidates)}  ->  holds (distinct poses): {len(holds)}"
     )
     if len(names) < MIN_CALIBRATION_VIEWS + 2:
         raise SystemExit(
             f"[ERROR] Only {len(names)} distinct still poses. At least {MIN_CALIBRATION_VIEWS + 2} are needed."
         )
 
-    obj_all, img_all = zip(*(view_arrays(frames[n]["sony"], corners_3d) for n in names))
+    obj_all, img_all = zip(*(view_arrays(frames[n]["plate"], corners_3d) for n in names))
 
     # Initial pinhole estimate from up to 30 views spread over the image, used
     # to compute board poses for the diversity features.
@@ -392,7 +392,7 @@ def main():
         warnings.append(
             f"The {chosen['model']} focal length ({chosen_fx:.1f} px) differs from the pinhole fit "
             f"({pinhole_fx:.1f} px) by {100 * (focal_ratio - 1):+.1f} %. Focal length and distortion are "
-            f"probably trading off (small board in the frame). A focal-length error moves the Sony-ZED "
+            f"probably trading off (small board in the frame). A focal-length error moves the plate-ZED "
             f"translation along the optical axis by about the same fraction of the board distance. Compare "
             f"with an independent focal estimate, or re-run with --model pinhole and judge by the "
             f"cross-camera validation."
@@ -421,23 +421,23 @@ def main():
 
     os.makedirs(p["plots"], exist_ok=True)
     plot_models(
-        results, chosen["model"], os.path.join(p["plots"], "sony_intrinsics_models.png")
+        results, chosen["model"], os.path.join(p["plots"], "plate_intrinsics_models.png")
     )
     plot_coverage(
         img_c,
         img_t,
         image_size,
-        os.path.join(p["plots"], "sony_intrinsics_coverage.png"),
+        os.path.join(p["plots"], "plate_intrinsics_coverage.png"),
     )
     plot_displacement(
         disp,
         disp_stats,
         image_size,
-        os.path.join(p["plots"], "sony_runtime_displacement.png"),
+        os.path.join(p["plots"], "plate_runtime_displacement.png"),
     )
 
     cc.save_json(
-        p["sony_intrinsics"],
+        p["plate_intrinsics"],
         {
             "dataset": args.dataset,
             "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -468,7 +468,7 @@ def main():
     )
     for wmsg in warnings:
         print(f"  [WARN] {wmsg}")
-    print(f"\n  Saved: {p['sony_intrinsics']}\n")
+    print(f"\n  Saved: {p['plate_intrinsics']}\n")
 
 
 if __name__ == "__main__":

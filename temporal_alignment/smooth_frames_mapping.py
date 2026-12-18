@@ -106,7 +106,7 @@ def smooth_dtw_mapping():
     with open(input_json, "r") as f:
         mapping = json.load(f)
 
-    sony_frames = np.array([int(k) for k in mapping.keys()])
+    plate_frames = np.array([int(k) for k in mapping.keys()])
     zed_frames = np.array([int(v) for v in mapping.values()])
 
     # A polynomial smoother (the previous Savitzky-Golay approach) fits a
@@ -133,8 +133,8 @@ def smooth_dtw_mapping():
     smoothed_padded = medfilt(padded, kernel_size=window)
     smoothed_zed = smoothed_padded[half_window : len(smoothed_padded) - half_window]
 
-    original_drift = sony_frames - zed_frames
-    smoothed_drift = sony_frames - smoothed_zed
+    original_drift = plate_frames - zed_frames
+    smoothed_drift = plate_frames - smoothed_zed
 
     # Independently auto-scaled X and Y axes make visual slope an
     # unreliable guide to whether a change is significant: a Y-axis
@@ -154,31 +154,31 @@ def smooth_dtw_mapping():
 
     fig, ax = plt.subplots(figsize=(20, 6))
     ax.plot(
-        sony_frames,
+        plate_frames,
         original_drift,
         label="Original DTW Jitter",
         color="blue",
         alpha=0.4,
     )
     ax.plot(
-        sony_frames, smoothed_drift, label="Smoothed Drift", color="red", linewidth=2
+        plate_frames, smoothed_drift, label="Smoothed Drift", color="red", linewidth=2
     )
 
     for start_i, end_i in transition_regions:
-        x0, x1 = sony_frames[start_i], sony_frames[end_i]
+        x0, x1 = plate_frames[start_i], plate_frames[end_i]
         delta = int(smoothed_drift[end_i] - smoothed_drift[start_i])
         ax.axvspan(x0, x1, color="orange", alpha=0.15)
         y_mid = (smoothed_drift[start_i] + smoothed_drift[end_i]) / 2
         ax.annotate(
-            f"Sony {x0}-{x1}\n\u0394{delta:+d} frames",
+            f"Plate {x0}-{x1}\n\u0394{delta:+d} frames",
             xy=((x0 + x1) / 2, y_mid),
             ha="center",
             fontsize=8,
             color="darkorange",
         )
 
-    ax.set_xlabel("Sony Frame Number")
-    ax.set_ylabel("Frame Offset (Sony - ZED)")
+    ax.set_xlabel("Plate Frame Number")
+    ax.set_ylabel("Frame Offset (Plate camera - ZED)")
     ax.set_title(
         f"Hardware Drift Analysis - {args.dataset} (median filter, window={window})"
     )
@@ -204,7 +204,7 @@ def smooth_dtw_mapping():
         for start_i, end_i in transition_regions:
             delta = int(smoothed_drift[end_i] - smoothed_drift[start_i])
             print(
-                f"  Sony frames {sony_frames[start_i]}-{sony_frames[end_i]}: "
+                f"  Plate frames {plate_frames[start_i]}-{plate_frames[end_i]}: "
                 f"offset changed by {delta:+d} frames"
             )
     else:
@@ -212,7 +212,7 @@ def smooth_dtw_mapping():
 
     smooth_mapping = {}
     prev_val = 1
-    for sf, zf in zip(sony_frames, smoothed_zed):
+    for sf, zf in zip(plate_frames, smoothed_zed):
         val = int(round(zf))
         if val < prev_val:
             val = prev_val

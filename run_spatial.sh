@@ -1,13 +1,18 @@
 #!/bin/bash
-# Spatial alignment pipeline: ZED 2i (left, rectified) -> Sony ZV-E10 II.
+# Spatial alignment pipeline: ZED 2i (left, rectified) -> plate camera (the
+# production camera that records the plate).
 #
 # Usage:
-#   ./run_spatial.sh <dataset_name> [zed_intrinsics.json] [--sony-model NAME] [--from-step N] [--square-mm MM]
+#   ./run_spatial.sh <dataset_name> [zed_intrinsics.json] [--plate-model NAME] [--method joint|fixed] [--from-step N] [--square-mm MM]
 #
-# --sony-model NAME  Fix the Sony lens model in step 2 instead of selecting it
-#                    on held-out error (pinhole, k1, k1_k2, k1_k2_tangential,
+# --plate-model NAME Fix the plate camera lens model in steps 2 and 4 instead of
+#                    selecting it (pinhole, k1, k1_k2, k1_k2_tangential,
 #                    k1_k2_k3_tangential). Use pinhole for a camera that corrects
 #                    its lens distortion internally.
+# --method M         Step 4 method. joint (default): the plate camera intrinsics are
+#                    solved together with the extrinsics, with the ZED as the metric
+#                    reference. fixed: the plate intrinsics of step 2 are held fixed
+#                    and only R and T are solved (the method up to dataset_05).
 # --from-step N      Start at step N (0-6). Earlier outputs are reused, e.g.
 #                    --from-step 2 skips the ZED intrinsics and board detection.
 # --square-mm MM     Measured square length of the printed board in mm. Overrides
@@ -22,18 +27,20 @@
 # calibration uses exactly the values of the live system.
 
 usage() {
-  echo "Usage: ./run_spatial.sh <dataset_name> [zed_intrinsics.json] [--sony-model NAME] [--from-step N] [--square-mm MM]"
-  echo "Example: ./run_spatial.sh dataset_05 --sony-model pinhole --from-step 2"
+  echo "Usage: ./run_spatial.sh <dataset_name> [zed_intrinsics.json] [--plate-model NAME] [--method joint|fixed] [--from-step N] [--square-mm MM]"
+  echo "Example: ./run_spatial.sh dataset_06 --from-step 4"
   exit 1
 }
 
 DATASET=""
 ZED_JSON=""
-SONY_MODEL=""
+PLATE_MODEL=""
+METHOD="joint"
 FROM_STEP=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --sony-model) SONY_MODEL=$2; shift 2 ;;
+    --plate-model) PLATE_MODEL=$2; shift 2 ;;
+    --method) METHOD=$2; shift 2 ;;
     --from-step) FROM_STEP=$2; shift 2 ;;
     --square-mm) export VP_BOARD_SQUARE_MM=$2; shift 2 ;;
     -*) echo "Unknown option: $1"; usage ;;
@@ -46,10 +53,14 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -z "$DATASET" ] && usage
+case "$METHOD" in
+  joint|fixed) ;;
+  *) echo "Unknown --method: $METHOD (joint or fixed)"; usage ;;
+esac
 
-SONY_MODEL_ARGS=()
-if [ -n "$SONY_MODEL" ]; then
-  SONY_MODEL_ARGS=(--model "$SONY_MODEL")
+PLATE_MODEL_ARGS=()
+if [ -n "$PLATE_MODEL" ]; then
+  PLATE_MODEL_ARGS=(--model "$PLATE_MODEL")
 fi
 
 run_step() {
@@ -79,6 +90,7 @@ if [ -n "$VP_BOARD_SQUARE_MM" ]; then
 else
   echo " Board square: MEASURED_SQUARE_MM in spatial_alignment/calib_common.py"
 fi
+echo " Step 4 method: $METHOD"
 echo "===================================================="
 
 # Step 0: rectified ZED intrinsics from the ZED SDK (never estimated from images).
@@ -94,17 +106,18 @@ fi
 run_step 1 "[1/6] Detecting the board in all synced frames..." \
   python3 spatial_alignment/inspect_detections.py --dataset "$DATASET"
 
-# Step 2: Sony intrinsics from Sony-only views, distortion model chosen on held-out views.
-run_step 2 "[2/6] Calibrating the Sony intrinsics..." \
-  python3 spatial_alignment/calibrate_sony_intrinsics.py --dataset "$DATASET" "${SONY_MODEL_ARGS[@]}"
+# Step 2: Plate camera intrinsics from plate-only views, distortion model chosen on held-out views.
+run_step 2 "[2/6] Calibrating the plate camera intrinsics..." \
+  python3 spatial_alignment/calibrate_plate_intrinsics.py --dataset "$DATASET" "${PLATE_MODEL_ARGS[@]}"
 
 # Step 3: diverse stereo pairs, split into calibration and held-out sets.
 run_step 3 "[3/6] Selecting stereo pairs..." \
   python3 spatial_alignment/pick_frames.py --dataset "$DATASET"
 
-# Step 4: extrinsics with both cameras' intrinsics fixed.
-run_step 4 "[4/6] Estimating the extrinsics..." \
-  python3 spatial_alignment/stereo_calibrate.py --dataset "$DATASET"
+# Step 4: extrinsics. joint: plate intrinsics solved together with R and T,
+# the ZED intrinsics fixed. fixed: both cameras' intrinsics fixed.
+run_step 4 "[4/6] Estimating the extrinsics (method: $METHOD)..." \
+  python3 spatial_alignment/stereo_calibrate.py --dataset "$DATASET" --method "$METHOD" "${PLATE_MODEL_ARGS[@]}"
 
 # Step 5: held-out, distance-resolved and end-to-end (through ZED depth) validation.
 run_step 5 "[5/6] Validating..." \
@@ -123,9 +136,9 @@ echo " Outputs (data/json_output/$DATASET/):"
 echo "   zed_intrinsics.json       ZED SDK rectified intrinsics"
 echo "   detections.json.gz        board detections, usability and stillness"
 echo "   detection_summary.json    detection counts"
-echo "   sony_intrinsics.json      Sony models, held-out errors, runtime displacement"
+echo "   plate_intrinsics.json      plate camera models, held-out errors, runtime displacement"
 echo "   pair_selection.json       calibration and held-out pairs with pose features"
-echo "   spatial_calibration.json  extrinsics, uncertainty and runtime values"
+echo "   spatial_calibration.json  extrinsics, plate intrinsics used, uncertainty and runtime values"
 echo "   validation_report.json    held-out, distance-resolved and end-to-end errors"
 echo " Plots: data/plots/$DATASET/spatial/"
 echo ""

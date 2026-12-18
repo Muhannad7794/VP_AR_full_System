@@ -13,13 +13,13 @@ Metrics
 -------
 A. Corner transfer (calibration geometry only)
    Board pose from the ZED corners (PnP with the SDK intrinsics), corners
-   moved into the Sony frame with R and T, projected with the Sony
-   intrinsics, compared with the Sony detections.
+   moved into the plate frame with R and T, projected with the plate camera
+   intrinsics, compared with the plate detections.
 
 B. End-to-end through the ZED depth (what the live system does)
    For every shared corner, the ZED SDK depth at that pixel is back-projected
-   with the SDK intrinsics, moved with R and T and projected into the Sony
-   image, the same chain as M_ZED_DepthReproject. Compared with the Sony
+   with the SDK intrinsics, moved with R and T and projected into the plate camera
+   image, the same chain as M_ZED_DepthReproject. Compared with the plate camera
    detections. This includes depth noise, so its scatter is larger than in
    A; its mean offset per distance bin is the calibration bias that the live
    occlusion sees.
@@ -36,12 +36,12 @@ D. Bias against inverse distance
    translation error in metres. The intercept a is a distance-independent
    shift (rotation or principal point).
 
-E. Sony floor
-   For the same corners, the board pose is fitted to the Sony detections
+E. Plate floor
+   For the same corners, the board pose is fitted to the plate detections
    alone and the corners are reprojected. With six free pose parameters per
    pair this is the smallest error any extrinsic calibration could reach on
-   these corners: it contains the Sony corner noise, the residual of the
-   Sony lens model and any non-flatness of the board.
+   these corners: it contains the plate corner noise, the residual of the
+   Plate camera lens model and any non-flatness of the board.
 
 Grading and checks
 ------------------
@@ -61,18 +61,18 @@ stereo_calibrate.py reports the stereo RMS: the residual of the fit itself,
 in which a common board pose per pair is optimised together with R and T on
 the calibration pairs. It measures how well the model fits its own data.
 The corner transfer here keeps the board pose fixed to what the ZED sees and
-predicts the Sony corners; it measures how well the calibration predicts.
+predicts the plate corners; it measures how well the calibration predicts.
 The prediction error is always the larger of the two.
 
-When the Sony model has lens distortion, every metric is computed twice with
-the same R and T (with a pinhole Sony model the two are identical and only
+When the plate camera model has lens distortion, every metric is computed twice with
+the same R and T (with a pinhole plate camera model the two are identical and only
 one is printed):
-    full_model  Sony camera matrix and lens distortion. Measures the
+    full_model  plate camera matrix and lens distortion. Measures the
                 calibration itself; the assessment is based on it.
-    runtime     Sony camera matrix without distortion. Measures what the
+    runtime     plate camera matrix without distortion. Measures what the
                 pinhole shader and Unreal camera reproduce; the difference to
                 full_model is the lens distortion, largest at the frame edges
-                (see error_across_sony_frame.png).
+                (see error_across_plate_frame.png).
 
 Outputs:
     data/json_output/<dataset>/validation_report.json
@@ -80,8 +80,8 @@ Outputs:
     data/plots/<dataset>/spatial/error_vs_distance.png
     data/plots/<dataset>/spatial/bias_vs_inverse_distance.png
     data/plots/<dataset>/spatial/depth_scale_check.png
-    data/plots/<dataset>/spatial/error_across_sony_frame.png
-    data/plots/<dataset>/spatial/corner_coverage_sony_rgb.png
+    data/plots/<dataset>/spatial/error_across_plate_frame.png
+    data/plots/<dataset>/spatial/corner_coverage_plate_rgb.png
     data/plots/<dataset>/spatial/corner_coverage_zed_rgb.png
 
 Usage:
@@ -134,13 +134,13 @@ def evaluate_pair(frame, depth_mm, corners_3d, K_z, K_s, D_s, R, T):
     Rb, _ = cv2.Rodrigues(pose[0])
     tb = pose[1].reshape(3)
 
-    ids, pts_s, pts_z = cc.common_points(frame["sony"], frame["zed"])
+    ids, pts_s, pts_z = cc.common_points(frame["plate"], frame["zed"])
     board_zed = (Rb @ corners_3d[ids].T).T + tb  # corners in the ZED frame (metres)
     z_board = float(np.median(board_zed[:, 2]))
 
     # A. Corner transfer.
-    in_sony = (R @ board_zed.T).T + T
-    proj, _ = cv2.projectPoints(in_sony, np.zeros(3), np.zeros(3), K_s, D_s)
+    in_plate = (R @ board_zed.T).T + T
+    proj, _ = cv2.projectPoints(in_plate, np.zeros(3), np.zeros(3), K_s, D_s)
     diff_a = proj.reshape(-1, 2) - pts_s
     centre = np.array([K_s[0, 2], K_s[1, 2]])
     result = {
@@ -148,11 +148,11 @@ def evaluate_pair(frame, depth_mm, corners_3d, K_z, K_s, D_s, R, T):
         "board_distance_m": z_board,
         "transfer_errors_px": np.linalg.norm(diff_a, axis=1).tolist(),
         "transfer_mean_offset_px": diff_a.mean(axis=0).tolist(),
-        # Distance of each Sony corner from the principal point, for the radial analysis.
-        "sony_radius_px": np.linalg.norm(pts_s - centre, axis=1).tolist(),
+        # Distance of each plate corner from the principal point, for the radial analysis.
+        "plate_radius_px": np.linalg.norm(pts_s - centre, axis=1).tolist(),
     }
 
-    # E. Sony floor: the board pose fitted to the Sony corners alone.
+    # E. Plate floor: the board pose fitted to the plate corners alone.
     pose_s = cc.solve_board_pose(corners_3d[ids], pts_s, K_s, D_s)
     if pose_s is not None:
         proj_s, _ = cv2.projectPoints(corners_3d[ids], pose_s[0], pose_s[1], K_s, D_s)
@@ -182,7 +182,7 @@ def evaluate_pair(frame, depth_mm, corners_3d, K_z, K_s, D_s, R, T):
             diffs = proj.reshape(-1, 2) - np.array(observed)
             result["e2e_errors_px"] = np.linalg.norm(diffs, axis=1).tolist()
             result["e2e_mean_offset_px"] = diffs.mean(axis=0).tolist()
-            result["e2e_sony_radius_px"] = np.linalg.norm(
+            result["e2e_plate_radius_px"] = np.linalg.norm(
                 np.array(observed) - centre, axis=1
             ).tolist()
             result["depth_ratio_median"] = float(np.median(ratios))
@@ -226,7 +226,7 @@ def by_distance(pairs, err_key, offset_key):
     return out
 
 
-def inverse_distance_fit(pairs, offset_key, f_sony):
+def inverse_distance_fit(pairs, offset_key, f_plate):
     """Fits the mean signed offset of each pair as a + b / z for x and y."""
     rows = [
         (1.0 / r["board_distance_m"], r[offset_key])
@@ -244,7 +244,7 @@ def inverse_distance_fit(pairs, offset_key, f_sony):
         }
     A = np.stack([np.ones_like(inv_z), inv_z], axis=1)
     fit = {"available": True}
-    for axis, name, f in ((0, "x", f_sony[0]), (1, "y", f_sony[1])):
+    for axis, name, f in ((0, "x", f_plate[0]), (1, "y", f_plate[1])):
         coef, *_ = np.linalg.lstsq(A, off[:, axis], rcond=None)
         fit[name] = {
             "offset_px": float(coef[0]),
@@ -332,7 +332,7 @@ def plot_error_analysis(results, out):
     axes[0].legend()
     axes[0].grid(alpha=0.3)
     x = 0
-    floor_label = "Sony floor (pose fitted to Sony corners)"
+    floor_label = "Plate floor (pose fitted to plate corners)"
     for s in SETS:
         names = sorted(results[s])
         vals = [cc.rms(results[s][n]["transfer_errors_px"]) for n in names]
@@ -351,12 +351,12 @@ def plot_error_analysis(results, out):
     axes[1].set(
         xlabel="Pair",
         ylabel="RMS (px)",
-        title="Per-pair corner transfer error and Sony floor",
+        title="Per-pair corner transfer error and plate floor",
     )
     axes[1].legend()
     axes[1].grid(alpha=0.3, axis="y")
     fig.suptitle(
-        "Reprojection error analysis - ZED to Sony (full lens model)", fontweight="bold"
+        "Reprojection error analysis - ZED to plate (full lens model)", fontweight="bold"
     )
     plt.tight_layout()
     plt.savefig(out, dpi=130)
@@ -479,7 +479,7 @@ def plot_coverage(frames, selection, cam, image_size, out):
 
 
 def plot_radial(all_results, out):
-    """Per-corner error against distance from the Sony principal point, for
+    """Per-corner error against distance from the plate camera principal point, for
     the full lens model and the pinhole runtime model. The gap between the two
     curves is the lens distortion the runtime omits."""
     fig, ax = plt.subplots(figsize=(10, 5))
@@ -489,11 +489,11 @@ def plot_radial(all_results, out):
     }
     for sol, (color, label) in styles.items():
         if sol == "runtime" and all_results["runtime"] is all_results["full_model"]:
-            continue  # pinhole Sony model: the runtime curve equals the full curve
+            continue  # pinhole plate camera model: the runtime curve equals the full curve
         r, e = [], []
         for s in SETS:
             for res in all_results[sol][s].values():
-                r += res["sony_radius_px"]
+                r += res["plate_radius_px"]
                 e += res["transfer_errors_px"]
         if not r:
             continue
@@ -508,9 +508,9 @@ def plot_radial(all_results, out):
         ax.scatter(r, e, s=2, alpha=0.25, color=color)
         ax.plot(centres, vals, color=color, linewidth=2, label=f"{label} (binned RMS)")
     ax.set(
-        xlabel="Distance from the Sony principal point (px)",
+        xlabel="Distance from the plate camera principal point (px)",
         ylabel="Corner transfer error (px)",
-        title="Error across the Sony frame",
+        title="Error across the plate frame",
     )
     ax.grid(alpha=0.3)
     ax.legend()
@@ -534,22 +534,22 @@ def main():
     corners_3d = cc.board_corners_3d()
     has_depth = os.path.isdir(p["synced_depth"])
 
-    sony_single = None
-    if os.path.isfile(p["sony_intrinsics"]):
-        sony_single = cc.load_json(p["sony_intrinsics"])["physical"].get("test_rms_px")
+    plate_single = None
+    if os.path.isfile(p["plate_intrinsics"]):
+        plate_single = cc.load_json(p["plate_intrinsics"])["physical"].get("test_rms_px")
 
     R = np.asarray(cal["extrinsics"]["rotation_matrix_3x3"])
     T = np.asarray(cal["extrinsics"]["translation_metres"])
-    # Same geometry evaluated two ways: with the Sony lens distortion (calibration
+    # Same geometry evaluated two ways: with the plate camera lens distortion (calibration
     # quality) and without it (what the pinhole shader and camera reproduce).
     solutions = {
         "full_model": (
-            np.asarray(cal["sony_camera"]["camera_matrix"]),
-            np.asarray(cal["sony_camera"]["distortion_coeffs"]),
+            np.asarray(cal["plate_camera"]["camera_matrix"]),
+            np.asarray(cal["plate_camera"]["distortion_coeffs"]),
         ),
         "runtime": (
-            np.asarray(cal["sony_camera_runtime"]["camera_matrix"]),
-            np.asarray(cal["sony_camera_runtime"]["distortion_coeffs"]),
+            np.asarray(cal["plate_camera_runtime"]["camera_matrix"]),
+            np.asarray(cal["plate_camera_runtime"]["distortion_coeffs"]),
         ),
     }
     identical = solutions_identical(solutions)
@@ -581,11 +581,11 @@ def main():
     all_results = {}
     for sol_name, (K_s, D_s) in solutions.items():
         if sol_name == "runtime" and identical:
-            # A pinhole Sony model: the runtime evaluation equals the full one.
+            # A pinhole plate camera model: the runtime evaluation equals the full one.
             all_results[sol_name] = all_results["full_model"]
             report["solutions"][sol_name] = {
                 "identical_to": "full_model",
-                "reason": "The Sony model has no lens distortion.",
+                "reason": "The plate camera model has no lens distortion.",
             }
             continue
         results = {s: {} for s in SETS}
@@ -598,20 +598,20 @@ def main():
                     results[s][name] = r
         all_results[sol_name] = results
         combined = {**results["calibration"], **results["test"]}
-        f_sony = (K_s[0, 0], K_s[1, 1])
+        f_plate = (K_s[0, 0], K_s[1, 1])
         entry = {
             "transfer": {s: aggregate(results[s], "transfer_errors_px") for s in SETS},
-            "sony_floor": {s: aggregate(results[s], "floor_errors_px") for s in SETS},
+            "plate_floor": {s: aggregate(results[s], "floor_errors_px") for s in SETS},
             "transfer_by_distance_test": by_distance(
                 results["test"], "transfer_errors_px", "transfer_mean_offset_px"
             ),
             "transfer_inverse_distance_fit": inverse_distance_fit(
-                combined, "transfer_mean_offset_px", f_sony
+                combined, "transfer_mean_offset_px", f_plate
             ),
         }
         entry["excess_over_floor_px"] = {
             s: cc.excess_over_floor(
-                entry["transfer"][s]["rms_px"], entry["sony_floor"][s]["rms_px"]
+                entry["transfer"][s]["rms_px"], entry["plate_floor"][s]["rms_px"]
             )
             for s in SETS
         }
@@ -623,7 +623,7 @@ def main():
                 combined, "e2e_errors_px", "e2e_mean_offset_px"
             )
             entry["end_to_end_inverse_distance_fit"] = inverse_distance_fit(
-                combined, "e2e_mean_offset_px", f_sony
+                combined, "e2e_mean_offset_px", f_plate
             )
             entry["scale_check"] = scale_check(combined)
             entry["runtime_bias_check"] = runtime_bias_check(
@@ -636,7 +636,7 @@ def main():
     excess_test = full["excess_over_floor_px"]["test"]
     report["assessment"] = cc.grade(excess_test)
     report["grading_rule"] = (
-        f"Held-out excess over the Sony floor, sqrt(transfer^2 - floor^2), full Sony lens model: "
+        f"Held-out excess over the plate floor, sqrt(transfer^2 - floor^2), full plate camera lens model: "
         f"< {cc.GRADE_EXCELLENT_PX} px Excellent, < {cc.GRADE_GOOD_PX} px Good, "
         f"< {cc.GRADE_ACCEPTABLE_PX} px Acceptable, otherwise Poor."
     )
@@ -645,9 +645,9 @@ def main():
     if n_test < MIN_TEST_PAIRS_FOR_GRADE:
         report["assessment"] += f" (low confidence: only {n_test} held-out pairs)"
     report["summary"] = {
-        "sony_single_camera_test_rms_px": sony_single,
+        "plate_single_camera_test_rms_px": plate_single,
         "stereo_fit_rms_px": cal["extrinsics"]["stereo_rms_px"],
-        "sony_floor_test_rms_px": full["sony_floor"]["test"]["rms_px"],
+        "plate_floor_test_rms_px": full["plate_floor"]["test"]["rms_px"],
         "transfer_test_rms_px": full["transfer"]["test"]["rms_px"],
         "excess_test_px": excess_test,
         "end_to_end_test_rms_px": (
@@ -669,16 +669,16 @@ def main():
     if "end_to_end_inverse_distance_fit" in full:
         fits["e2e_mean_offset_px"] = full["end_to_end_inverse_distance_fit"]
     plot_bias(res_full, fits, os.path.join(p["plots"], "bias_vs_inverse_distance.png"))
-    plot_radial(all_results, os.path.join(p["plots"], "error_across_sony_frame.png"))
+    plot_radial(all_results, os.path.join(p["plots"], "error_across_plate_frame.png"))
     if has_depth:
         plot_depth_scale(res_full, os.path.join(p["plots"], "depth_scale_check.png"))
     sizes = det["meta"]["image_size"]
     plot_coverage(
         frames,
         selection,
-        "sony",
-        sizes["sony"],
-        os.path.join(p["plots"], "corner_coverage_sony_rgb.png"),
+        "plate",
+        sizes["plate"],
+        os.path.join(p["plots"], "corner_coverage_plate_rgb.png"),
     )
     plot_coverage(
         frames,
@@ -688,28 +688,28 @@ def main():
         os.path.join(p["plots"], "corner_coverage_zed_rgb.png"),
     )
 
-    # Console summary: every error in Sony pixels, from the easiest test to the
+    # Console summary: every error in plate pixels, from the easiest test to the
     # one the live system faces.
     def fmt(v):
         return f"{v:6.3f} px" if v is not None and np.isfinite(v) else "     -   "
 
-    tr, fl = full["transfer"], full["sony_floor"]
+    tr, fl = full["transfer"], full["plate_floor"]
     print(
-        "\n  Errors in Sony pixels (calibration pairs | held-out pairs):\n"
-        f"    Sony alone, step 2 (Sony intrinsics, held-out views) : {'':10s}   {fmt(sony_single)}\n"
+        "\n  Errors in plate pixels (calibration pairs | held-out pairs):\n"
+        f"    Plate alone, step 2 (plate intrinsics, held-out views) : {'':10s}   {fmt(plate_single)}\n"
         f"    Stereo fit, step 4 (fit residual, poses optimised)   : {fmt(cal['extrinsics']['stereo_rms_px'])}\n"
-        f"    E. Sony floor (best any calibration could reach)     : {fmt(fl['calibration']['rms_px'])} | {fmt(fl['test']['rms_px'])}\n"
-        f"    A. Corner transfer (prediction, ZED pose -> Sony)    : {fmt(tr['calibration']['rms_px'])} | {fmt(tr['test']['rms_px'])}\n"
+        f"    E. Plate floor (best any calibration could reach)    : {fmt(fl['calibration']['rms_px'])} | {fmt(fl['test']['rms_px'])}\n"
+        f"    A. Corner transfer (prediction, ZED pose -> plate)   : {fmt(tr['calibration']['rms_px'])} | {fmt(tr['test']['rms_px'])}\n"
         f"       excess over the floor                             : {fmt(full['excess_over_floor_px']['calibration'])} | {fmt(excess_test)}"
     )
     if "end_to_end" in full:
         e2e = full["end_to_end"]
         print(
-            f"    B. End-to-end (ZED SDK depth -> Sony, live path)     : {fmt(e2e['calibration']['rms_px'])} | {fmt(e2e['test']['rms_px'])}"
+            f"    B. End-to-end (ZED SDK depth -> plate, live path)    : {fmt(e2e['calibration']['rms_px'])} | {fmt(e2e['test']['rms_px'])}"
         )
     if identical:
         print(
-            "    (Sony model is pinhole: the runtime shader reproduces these values exactly.)"
+            "    (Plate camera model is pinhole: the runtime shader reproduces these values exactly.)"
         )
     else:
         rt = report["solutions"]["runtime"]

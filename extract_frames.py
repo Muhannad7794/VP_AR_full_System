@@ -2,7 +2,7 @@
 """
 extract_frames.py
 =================
-Frame extraction for one dataset: the ZED SVO and the Sony MP4 in
+Frame extraction for one dataset: the ZED SVO and the plate video in
 data/raw/<dataset>/.
 
 Image outputs (data/extracted/<dataset>/), unchanged from earlier versions
@@ -10,14 +10,14 @@ Image outputs (data/extracted/<dataset>/), unchanged from earlier versions
     zed_rgb/zed_rgb_NNNNN.png                 rectified left image (RGB)
     zed_depth/zed_depth_NNNNN.png             depth, uint16 millimetres, 0 = invalid
     zed_confidence/zed_confidence_NNNNN.png   uint8 confidence, 1 (reliable) .. 100 (reject)
-    sony_rgb/sony_rgb_NNNNN.png               Sony frame (BGR as decoded)
+    plate_rgb/plate_rgb_NNNNN.png             plate frame (BGR as decoded)
 
 Timing and signal outputs (used by temporal_alignment/sync_frames.py)
 ---------------------------------------------------------------------
     zed_frames.csv    one row per decoded SVO frame
                       grab_index, saved_index (-1 if not saved), camera_timestamp_ns,
                       luma, motion
-    sony_frames.csv   one row per decoded MP4 frame
+    plate_frames.csv  one row per decoded plate video frame
                       frame_index, saved_index, container_ms, luma, motion
     extraction_info.json
 
@@ -56,6 +56,10 @@ import numpy as np
 import pyzed.sl as sl
 from PIL import Image
 
+# File patterns accepted for the plate video in data/raw/<dataset>/: an MP4
+# from a screen or HDMI recorder, or an AVI/MOV written by a capture card.
+PLATE_VIDEO_PATTERNS = ["*.mp4", "*.MP4", "*.avi", "*.AVI", "*.mov", "*.MOV"]
+
 # Size of the reduced grey image used for the luma and motion signals.
 SIGNAL_SIZE = (160, 90)
 
@@ -75,7 +79,7 @@ MAX_CONSECUTIVE_GRAB_ERRORS = 50
 
 def parse_arguments():
     parser = argparse.ArgumentParser(
-        description="Extract frames from ZED SVO and Sony MP4."
+        description="Extract frames from ZED SVO and plate video."
     )
     parser.add_argument(
         "--dataset", type=str, required=True, help="Name of the dataset folder"
@@ -402,57 +406,57 @@ def extract_zed(svo_path, dataset, out, frame_skip, disable_self_calib):
     )
 
 
-def extract_sony(mp4_path, out, frame_skip):
-    print(f"\n--- Starting Sony Extraction ({os.path.basename(mp4_path)}) ---")
-    cap = cv2.VideoCapture(mp4_path)
+def extract_plate(video_path, out, frame_skip):
+    print(f"\n--- Starting Plate Extraction ({os.path.basename(video_path)}) ---")
+    cap = cv2.VideoCapture(video_path)
     if not cap.isOpened():
-        sys.exit(f"ERROR: Could not open {mp4_path}")
-    total_sony_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        sys.exit(f"ERROR: Could not open {video_path}")
+    total_plate_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     fps = float(cap.get(cv2.CAP_PROP_FPS))
 
     signals = FrameSignals()
-    csv_file = open(os.path.join(out["root"], "sony_frames.csv"), "w", newline="")
+    csv_file = open(os.path.join(out["root"], "plate_frames.csv"), "w", newline="")
     writer = csv.writer(csv_file)
     writer.writerow(["frame_index", "saved_index", "container_ms", "luma", "motion"])
 
-    sony_idx = 0
-    saved_sony = 0
+    plate_idx = 0
+    saved_plate = 0
     while True:
-        ret, sony_frame = cap.read()
+        ret, plate_frame = cap.read()
         if not ret:
             break
         container_ms = float(cap.get(cv2.CAP_PROP_POS_MSEC))
         gray_small = cv2.resize(
-            cv2.cvtColor(sony_frame, cv2.COLOR_BGR2GRAY),
+            cv2.cvtColor(plate_frame, cv2.COLOR_BGR2GRAY),
             SIGNAL_SIZE,
             interpolation=cv2.INTER_AREA,
         )
         luma, motion = signals.update(gray_small)
 
         saved_index = -1
-        if sony_idx % frame_skip == 0:
+        if plate_idx % frame_skip == 0:
             cv2.imwrite(
-                os.path.join(out["sony_rgb"], f"sony_rgb_{saved_sony:05d}.png"),
-                sony_frame,
+                os.path.join(out["plate_rgb"], f"plate_rgb_{saved_plate:05d}.png"),
+                plate_frame,
             )
-            saved_index = saved_sony
-            saved_sony += 1
+            saved_index = saved_plate
+            saved_plate += 1
 
         writer.writerow(
-            [sony_idx, saved_index, fmt(container_ms, 3), fmt(luma, 4), fmt(motion, 5)]
+            [plate_idx, saved_index, fmt(container_ms, 3), fmt(luma, 4), fmt(motion, 5)]
         )
-        sony_idx += 1
-        if sony_idx % 100 == 0:
-            print(f"\rProcessed Sony: {sony_idx} / {total_sony_frames}", end="")
+        plate_idx += 1
+        if plate_idx % 100 == 0:
+            print(f"\rProcessed plate: {plate_idx} / {total_plate_frames}", end="")
 
     cap.release()
     csv_file.close()
-    print(f"\nFinished Sony. Decoded {sony_idx} frames, saved {saved_sony}.")
+    print(f"\nFinished plate. Decoded {plate_idx} frames, saved {saved_plate}.")
     return {
-        "mp4": os.path.basename(mp4_path),
-        "frames_reported": total_sony_frames,
-        "frames_decoded": sony_idx,
-        "frames_saved": saved_sony,
+        "video": os.path.basename(video_path),
+        "frames_reported": total_plate_frames,
+        "frames_decoded": plate_idx,
+        "frames_saved": saved_plate,
         "fps": fps,
     }
 
@@ -467,7 +471,7 @@ def main():
     if not os.path.exists(raw_dir):
         sys.exit(f"ERROR: Raw folder not found at {raw_dir}")
     svo_path = single_file(raw_dir, ["*.svo", "*.svo2"], "SVO")
-    mp4_path = single_file(raw_dir, ["*.mp4", "*.MP4"], "MP4")
+    video_path = single_file(raw_dir, PLATE_VIDEO_PATTERNS, "plate video")
 
     root = os.path.join("data", "extracted", dataset)
     out = {
@@ -475,12 +479,12 @@ def main():
         "zed_rgb": os.path.join(root, "zed_rgb"),
         "zed_depth": os.path.join(root, "zed_depth"),
         "zed_confidence": os.path.join(root, "zed_confidence"),
-        "sony_rgb": os.path.join(root, "sony_rgb"),
+        "plate_rgb": os.path.join(root, "plate_rgb"),
     }
     for path in out.values():
         os.makedirs(path, exist_ok=True)
     stale = [
-        k for k in ("zed_rgb", "sony_rgb") if glob.glob(os.path.join(out[k], "*.png"))
+        k for k in ("zed_rgb", "plate_rgb") if glob.glob(os.path.join(out[k], "*.png"))
     ]
     if stale:
         print(
@@ -501,7 +505,7 @@ def main():
     diff = compare_intrinsics(record, os.path.join(json_dir, "zed_intrinsics.json"))
 
     log_check = compare_with_recorder_log(svo_path, zed_timestamps)
-    sony_info = extract_sony(mp4_path, out, args.skip)
+    plate_info = extract_plate(video_path, out, args.skip)
 
     info = {
         "dataset": dataset,
@@ -509,7 +513,7 @@ def main():
         "skip": args.skip,
         "signal_size": list(SIGNAL_SIZE),
         "zed": zed_info,
-        "sony": sony_info,
+        "plate": plate_info,
         "recorder_log_check": log_check,
         "zed_intrinsics_file": intr_path,
         "intrinsics_difference_to_zed_intrinsics_json": diff,
@@ -521,7 +525,7 @@ def main():
     print("\n==========================================")
     print(f"Extraction Complete for {dataset}!")
     print(
-        f"Total files saved -> ZED: {zed_info['frames_saved']} | Sony: {sony_info['frames_saved']}"
+        f"Total files saved -> ZED: {zed_info['frames_saved']} | Plate: {plate_info['frames_saved']}"
     )
     print(
         f"ZED rectified intrinsics of this session: fx {r['fx']:.4f} fy {r['fy']:.4f} "
@@ -547,7 +551,7 @@ def main():
             f"{log_check['svo_frames_decoded']} frames, identical timestamps "
             f"{log_check['identical_timestamps']}  ->  {'OK' if ok else 'MISMATCH'}"
         )
-    print(f"Sony: {sony_info['frames_decoded']} frames at {sony_info['fps']:.3f} fps")
+    print(f"Plate: {plate_info['frames_decoded']} frames at {plate_info['fps']:.3f} fps")
     print("Ready for temporal alignment (run_temporal.sh).")
     print("==========================================\n")
 

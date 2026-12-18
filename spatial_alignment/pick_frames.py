@@ -13,7 +13,7 @@ Method
 2. Candidates are grouped into holds (one physical board pose each). One
    representative per hold is used, taken from the middle of the hold, where
    a small temporal offset between the recordings has no effect.
-3. Each representative is described by the board position in the Sony image,
+3. Each representative is described by the board position in the plate image,
    the board distance and the board tilt (from the ZED pose, computed with
    the SDK intrinsics). A diversity ordering over these features is split
    into a calibration set and a held-out test set.
@@ -23,8 +23,8 @@ extrinsics, so the step warns when the calibration set lacks them.
 
 Outputs:
     data/json_output/<dataset>/pair_selection.json
-    data/picked_for_alignment/<dataset>/{sony_rgb,zed_rgb}/   calibration pairs
-    data/picked_for_validation/<dataset>/{sony_rgb,zed_rgb}/  held-out pairs
+    data/picked_for_alignment/<dataset>/{plate_rgb,zed_rgb}/  calibration pairs
+    data/picked_for_validation/<dataset>/{plate_rgb,zed_rgb}/  held-out pairs
     data/plots/<dataset>/spatial/picked_for_alignment/        annotated calibration pairs
     data/plots/<dataset>/spatial/picked_for_validation/       annotated held-out pairs
     data/plots/<dataset>/spatial/pair_selection_features.png
@@ -112,7 +112,7 @@ def plot_features(features, calib, test, out):
     axes[0].set(
         xlim=(0, 1),
         ylim=(1, 0),
-        xlabel="Board centre u (Sony, fraction)",
+        xlabel="Board centre u (Plate camera, fraction)",
         ylabel="v",
         title="Image position",
     )
@@ -170,23 +170,23 @@ def main():
 
     def pair_ok(name):
         f = frames[name]
-        if name in excluded or not (f["still"]["sony"] and f["still"]["zed"]):
+        if name in excluded or not (f["still"]["plate"] and f["still"]["zed"]):
             return False
-        ids, _, _ = cc.common_points(f["sony"], f["zed"])
+        ids, _, _ = cc.common_points(f["plate"], f["zed"])
         return cc.view_is_usable(ids, corners_3d)
 
     by_index = {cc.frame_index(n): frames[n] for n in frames}
     candidates = sorted(cc.frame_index(n) for n in frames if pair_ok(n))
-    holds = cc.build_holds(candidates, by_index, "sony")
+    holds = cc.build_holds(candidates, by_index, "plate")
 
     def common_count(i):
-        return len(cc.common_points(by_index[i]["sony"], by_index[i]["zed"])[0])
+        return len(cc.common_points(by_index[i]["plate"], by_index[i]["zed"])[0])
 
     reps = [f"{cc.hold_representative(h, common_count):05d}" for h in holds]
     for name in forced:
         if name in frames and name not in reps:
             f = frames[name]
-            if f["usable"]["sony"] and f["usable"]["zed"]:
+            if f["usable"]["plate"] and f["usable"]["zed"]:
                 reps.append(name)
             else:
                 print(
@@ -194,14 +194,14 @@ def main():
                 )
     print(f"  Still pairs: {len(candidates)}  ->  holds (distinct poses): {len(holds)}")
     if len(reps) < 6:
-        n_sony = sum(1 for f in frames.values() if f["still"]["sony"])
+        n_plate = sum(1 for f in frames.values() if f["still"]["plate"])
         n_zed = sum(1 for f in frames.values() if f["still"]["zed"])
         raise SystemExit(
             f"[ERROR] Only {len(reps)} distinct still poses seen by both cameras; at least 6 are needed.\n"
-            f"        Still frames: Sony {n_sony}, ZED {n_zed}, both {len(candidates)}.\n"
+            f"        Still frames: Plate {n_plate}, ZED {n_zed}, both {len(candidates)}.\n"
             "        If one camera has far fewer still frames than the other, its stillness threshold is too strict\n"
             "        for its corner noise: compare the motion percentiles printed by inspect_detections.py and re-run\n"
-            "        that step with --still-sony / --still-zed. If both counts are low, the recording contains too few\n"
+            "        that step with --still-plate / --still-zed. If both counts are low, the recording contains too few\n"
             "        steady holds; record more poses and keep the board motionless for about one second each."
         )
 
@@ -213,9 +213,9 @@ def main():
         if pose is None:
             continue
         feat = cc.pose_features(pose[0], pose[1], pts_z, zed_size)
-        _, pts_s, _ = cc.common_points(f["sony"], f["zed"])
-        feat["u"] = float(pts_s[:, 0].mean() / sizes["sony"][0])
-        feat["v"] = float(pts_s[:, 1].mean() / sizes["sony"][1])
+        _, pts_s, _ = cc.common_points(f["plate"], f["zed"])
+        feat["u"] = float(pts_s[:, 0].mean() / sizes["plate"][0])
+        feat["v"] = float(pts_s[:, 1].mean() / sizes["plate"][1])
         feat["n_common"] = int(len(pts_s))
         features[name] = feat
     names = [n for n in reps if n in features]
@@ -261,13 +261,13 @@ def main():
         reset_dir(plot_dir)
         for name in subset:
             f = frames[name]
-            common_ids = cc.common_points(f["sony"], f["zed"])[0]
+            common_ids = cc.common_points(f["plate"], f["zed"])[0]
             ft = features[name]
             label = (
                 f"{tag} {name} | {len(common_ids)} shared corners | "
                 f"{ft['z_m']:.2f} m | tilt {ft['tilt_deg']:.0f} deg"
             )
-            for cam, src_dir in (("sony", p["synced_sony"]), ("zed", p["synced_zed"])):
+            for cam, src_dir in (("plate", p["synced_plate"]), ("zed", p["synced_zed"])):
                 src = os.path.join(src_dir, name + ".png")
                 shutil.copy2(src, os.path.join(root, f"{cam}_rgb", name + ".png"))
                 annotate(

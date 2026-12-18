@@ -57,8 +57,8 @@ DICT_CANDIDATES = {
 
 def build_paths(dataset: str) -> dict:
     return {
-        "sony_rgb": os.path.join(
-            BASE_DIR, "data", "picked_for_alignment", dataset, "sony_rgb"
+        "plate_rgb": os.path.join(
+            BASE_DIR, "data", "picked_for_alignment", dataset, "plate_rgb"
         ),
         "zed_rgb": os.path.join(
             BASE_DIR, "data", "picked_for_alignment", dataset, "zed_rgb"
@@ -202,20 +202,20 @@ def main():
         type=int,
         default=3,
         help="Number of frames to test (default: 3). "
-        "Tests the first N frames from sony_rgb/.",
+        "Tests the first N frames from plate_rgb/.",
     )
     args = parser.parse_args()
 
     paths = build_paths(args.dataset)
     os.makedirs(paths["plots_out"], exist_ok=True)
 
-    sony_dir = paths["sony_rgb"]
-    if not os.path.isdir(sony_dir):
-        print(f"[ERROR] Directory not found: {sony_dir}")
+    plate_dir = paths["plate_rgb"]
+    if not os.path.isdir(plate_dir):
+        print(f"[ERROR] Directory not found: {plate_dir}")
         sys.exit(1)
 
     all_files = sorted(
-        f for f in os.listdir(sony_dir) if f.lower().endswith((".png", ".jpg", ".jpeg"))
+        f for f in os.listdir(plate_dir) if f.lower().endswith((".png", ".jpg", ".jpeg"))
     )
     test_files = all_files[: args.n_frames]
 
@@ -232,7 +232,7 @@ def main():
     best_result = None
 
     for fname in test_files:
-        img_path = os.path.join(sony_dir, fname)
+        img_path = os.path.join(plate_dir, fname)
         img = cv2.imread(img_path)
         if img is None:
             print(f"[WARN] Could not read: {fname}")

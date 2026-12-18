@@ -1,5 +1,5 @@
 #!/bin/bash
-# Frame extraction for one dataset (ZED SVO + Sony MP4 in data/raw/<dataset>/).
+# Frame extraction for one dataset (ZED SVO + plate video in data/raw/<dataset>/).
 #
 # Usage:
 #   ./run_extract.sh <dataset_name> [extract_frames.py options]

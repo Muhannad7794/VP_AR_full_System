@@ -5,13 +5,13 @@
 # Usage:
 #   ./collect_readme_assets.sh [spatial_dataset] [kinematics_dataset] [occlusion_dataset]
 # Defaults:
-#   ./collect_readme_assets.sh dataset_05 dataset_01 dataset_01
+#   ./collect_readme_assets.sh dataset_06 dataset_01 dataset_01
 #
 # The spatial dataset also provides the temporal alignment plots, because the
 # README shows both phases for the same recording. Missing plots are reported
 # and skipped; the script never deletes anything.
 
-SPATIAL=${1:-dataset_05}
+SPATIAL=${1:-dataset_06}
 KINEMATICS=${2:-dataset_01}
 OCCLUSION=${3:-dataset_01}
 
@@ -37,10 +37,10 @@ done
 copy "data/plots/$SPATIAL/drift_comparison.jpg" "docs/assets/temporal/drift_comparison.jpg"
 
 echo "Spatial alignment ($SPATIAL)"
-for f in detection_timeline sony_intrinsics_models sony_intrinsics_coverage \
-         sony_runtime_displacement pair_selection_features reprojection_error_analysis \
+for f in detection_timeline plate_intrinsics_models plate_intrinsics_coverage \
+         plate_runtime_displacement pair_selection_features reprojection_error_analysis \
          error_vs_distance bias_vs_inverse_distance depth_scale_check \
-         error_across_sony_frame corner_coverage_sony_rgb corner_coverage_zed_rgb; do
+         error_across_plate_frame corner_coverage_plate_rgb corner_coverage_zed_rgb; do
   copy "data/plots/$SPATIAL/spatial/$f.png" "docs/assets/spatial/$f.png"
 done
 

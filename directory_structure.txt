@@ -5,25 +5,25 @@
 │   ├── raw/
 │   │   └── <dataset_name>/                      # One recording session
 │   │       ├── *.svo2                           # ZED 2i recording (Jetson, ~29.9 fps)
-│   │       ├── *.mp4                            # Sony recording (OBS, constant 30 fps)
+│   │       ├── *.mp4 / *.avi / *.mov            # Plate video (constant 30 fps)
 │   │       └── <name>_timestamps.csv, _events.csv, _board.csv, _settings.json
 │   │                                            # Optional logs of the Jetson recorder
 │   │
 │   ├── extracted/
 │   │   └── <dataset_name>/                      # Output of extract_frames.py
-│   │       ├── sony_rgb/                        # Sony frames
+│   │       ├── plate_rgb/                       # Plate frames
 │   │       ├── zed_rgb/                         # Rectified ZED left images
 │   │       ├── zed_depth/                       # 16-bit depth, millimetres, 0 = no depth
 │   │       ├── zed_confidence/                  # 8-bit confidence, 1 (reliable) .. 100
 │   │       ├── zed_frames.csv                   # ZED timestamps, luma, motion per frame
-│   │       ├── sony_frames.csv                  # Sony container time, luma, motion per frame
+│   │       ├── plate_frames.csv                 # Plate container time, luma, motion per frame
 │   │       ├── extraction_info.json             # Extraction summary, recorder-log check
 │   │       └── kinematics/
 │   │           └── raw_skeleton_data.csv        # 38-joint skeleton (extract_kinematics.py)
 │   │
 │   ├── synced/
 │   │   └── <dataset_name>/                      # Output of compile_dataset.py
-│   │       ├── sony_rgb/                        # Temporally aligned Sony frames
+│   │       ├── plate_rgb/                       # Temporally aligned plate frames
 │   │       ├── zed_rgb/                         # Matching ZED frames
 │   │       ├── zed_depth/                       # Matching depth maps
 │   │       ├── zed_confidence/                  # Matching confidence maps
@@ -35,15 +35,15 @@
 │   ├── json_output/
 │   │   └── <dataset_name>/
 │   │       ├── zed_intrinsics_extraction.json   # Rectified ZED intrinsics of the extraction session
-│   │       ├── frame_mapping.json               # Sony frame -> ZED frame, active window
+│   │       ├── frame_mapping.json               # Plate frame -> ZED frame, active window
 │   │       ├── frame_mapping_full.json          # The same for the whole overlap
-│   │       ├── frame_mapping_detail.csv         # Times, residual and flags per Sony frame
+│   │       ├── frame_mapping_detail.csv         # Times, residual and flags per plate frame
 │   │       ├── sync_report.json                 # Offsets, cover events, drift check
 │   │       ├── smoothed_frame_mapping.json      # Median-filtered mapping (compiled)
 │   │       ├── zed_intrinsics.json              # ZED intrinsics used by the calibration
 │   │       ├── detections.json.gz               # Board detections for every frame
 │   │       ├── detection_summary.json           # Detection counts
-│   │       ├── sony_intrinsics.json             # Sony lens models and held-out errors
+│   │       ├── plate_intrinsics.json            # Plate camera lens models and held-out errors
 │   │       ├── pair_selection.json              # Calibration and held-out pairs
 │   │       ├── spatial_calibration.json         # Extrinsics, uncertainty, Unreal Engine values
 │   │       ├── validation_report.json           # Validation errors, checks and grade
@@ -62,16 +62,16 @@
 │           │   └── sync_residuals.png           # Pairing time differences
 │           ├── spatial/
 │           │   ├── detection_timeline.png       # Corners found per frame, usable and still frames
-│           │   ├── sony_intrinsics_models.png   # Lens models, fitted and held-out error
-│           │   ├── sony_intrinsics_coverage.png # Sony corners used for the intrinsics
-│           │   ├── sony_runtime_displacement.png# Distortion left out by the pinhole runtime
+│           │   ├── plate_intrinsics_models.png  # Lens models, fitted and held-out error
+│           │   ├── plate_intrinsics_coverage.png # Plate corners used for the intrinsics
+│           │   ├── plate_runtime_displacement.png# Distortion left out by the pinhole runtime
 │           │   ├── pair_selection_features.png  # Position, distance and tilt of selected pairs
-│           │   ├── reprojection_error_analysis.png # Error distribution, per-pair error and Sony floor
+│           │   ├── reprojection_error_analysis.png # Error distribution, per-pair error and plate floor
 │           │   ├── error_vs_distance.png        # Error against board distance
 │           │   ├── bias_vs_inverse_distance.png # Signed bias against 1/distance (translation check)
 │           │   ├── depth_scale_check.png        # ZED depth / board distance (scale check)
-│           │   ├── error_across_sony_frame.png  # Error against distance from the image centre
-│           │   ├── corner_coverage_sony_rgb.png # Corners of the selected pairs, Sony
+│           │   ├── error_across_plate_frame.png # Error against distance from the image centre
+│           │   ├── corner_coverage_plate_rgb.png # Corners of the selected pairs, plate camera
 │           │   └── corner_coverage_zed_rgb.png  # Corners of the selected pairs, ZED
 │           ├── kinematics/
 │           │   ├── 1Euro_noise_reduction_<joint>_<axis>.png  # Raw vs. 1 Euro filtered joint signal
@@ -97,12 +97,12 @@
 │   ├── compare_mappings.py                      # Lists frames changed by the smoothing
 │   └── compile_dataset.py                       # Copies the mapped pairs into data/synced/
 │
-├── spatial_alignment/                           # Phase 3: calibration ZED -> Sony
+├── spatial_alignment/                           # Phase 3: calibration ZED -> plate camera
 │   ├── calib_common.py                          # Shared board definition (measured square length),
 │   │                                            #   detection, stillness and hold rules, grading
 │   ├── print_zed_intrinsics.py                  # Step 0: rectified ZED intrinsics from the SDK
 │   ├── inspect_detections.py                    # Step 1: board detection, usable and still frames
-│   ├── calibrate_sony_intrinsics.py             # Step 2: Sony lens models, held-out selection
+│   ├── calibrate_plate_intrinsics.py            # Step 2: Plate camera lens models, held-out selection
 │   ├── pick_frames.py                           # Step 3: diverse stereo pairs, calibration / held-out
 │   ├── stereo_calibrate.py                      # Step 4: R and T with fixed intrinsics, bootstrap
 │   ├── validate_calibration.py                  # Step 5: held-out, end-to-end, scale and bias checks
@@ -120,7 +120,7 @@
 │
 ├── run_extract.sh                               # ./run_extract.sh <dataset> [options]
 ├── run_temporal.sh                              # ./run_temporal.sh <dataset> [sync_frames.py options]
-├── run_spatial.sh                               # ./run_spatial.sh <dataset> [zed.json] [--sony-model NAME]
+├── run_spatial.sh                               # ./run_spatial.sh <dataset> [zed.json] [--plate-model NAME]
 │                                                #   [--from-step N] [--square-mm MM]
 ├── run_filtering.sh                             # ./run_filtering.sh <dataset> [--joint J --axis A]
 ├── run_occlusion.sh                             # ./run_occlusion.sh <dataset> [options]

@@ -1353,7 +1353,7 @@
             <h2>Five Technical Phases,<br>One Composited Frame</h2>
             <p>
                 The project establishes a complete Virtual Production pipeline in which two physically
-                co-located cameras — a Sony α mirrorless and a ZED 2i depth camera — are first
+                co-located cameras — a production camera (the plate camera) and a ZED 2i depth camera — are first
                 synchronized in time, then calibrated in space. This results a uni-sensor system
                 where the ZED 2i acts as the driving source of
                 <list style="margin-left: 20px; margin-top: 8px;">
@@ -1371,27 +1371,34 @@
                 a compositing mode, and an interactive mode.
                 
             </p>
+            <p>
+                The pipeline is not tied to one production camera. It is called the <em>plate camera</em>
+                throughout, and its images the <em>plate</em>. Datasets 04 and 05 were recorded with a
+                Sony ZV-E10 II (16 mm, HDMI capture through OBS); dataset 06 with a Blackmagic URSA Mini Pro 12K
+                (Sigma 24–70 mm at 24 mm, 12G-SDI into a DeckLink). The figures on this page are from dataset 05
+                unless stated otherwise.
+            </p>
             <div class="pillars five reveal">
                 <div class="pillar">
                     <div class="pillar-number">01 / TEMPORAL</div>
                     <h4>Camera Sync</h4>
                     <p>Each camera's own frame timestamps, a shared cover event and the correlation of
                         image motion give the time offset between the two independently clocked cameras.
-                        Every Sony frame is then paired with the ZED frame taken at the same moment.</p>
+                        Every plate frame is then paired with the ZED frame taken at the same moment.</p>
                 </div>
                 <div class="pillar">
                     <div class="pillar-number">02 / SPATIAL</div>
                     <h4>Stereo Calibration</h4>
-                    <p>ChArUco-board calibration measures the Sony lens and the rotation and translation
+                    <p>ChArUco-board calibration measures the plate camera lens and the rotation and translation
                         between the two cameras, tested on held-out views and against the ZED's own depth.
-                        It places the virtual camera and the live depth in the Sony's exact viewpoint.
+                        It places the virtual camera and the live depth in the plate camera's exact viewpoint.
                     </p>
                 </div>
                 <div class="pillar">
                     <div class="pillar-number">03 / OCCLUSION</div>
                     <h4>Depth-Correct Compositing</h4>
                     <p>The ZED depth is cleaned on the Jetson, streamed to Unreal Engine and reprojected into
-                        the Sony's view, so that real people and objects hide CG elements behind them,
+                        the plate camera's view, so that real people and objects hide CG elements behind them,
                         pixel by pixel, with a moving camera.</p>
                 </div>
                 <div class="pillar">
@@ -1447,7 +1454,7 @@
                     <h4>Spatial Calibration</h4>
                     <div class="pipeline-techs">
                         <span class="pipeline-tech">ChArUco detection · still-pose holds</span>
-                        <span class="pipeline-tech">Sony intrinsics · fixed-intrinsics stereo solve</span>
+                        <span class="pipeline-tech">Plate camera intrinsics · fixed-intrinsics stereo solve</span>
                         <span class="pipeline-tech">Held-out and end-to-end validation</span>
                     </div>
                     <div class="pipeline-output">→ UE camera offset · Depth reprojection</div>
@@ -1498,42 +1505,42 @@
             <div class="section-label cyan">03 — Camera Alignment</div>
             <h2>Two Cameras,<br>One Reference Frame</h2>
             <p>
-                The Sony α and the ZED 2i are mounted on the same rig but operate as fully independent
+                The plate camera and the ZED 2i are mounted on the same rig but operate as fully independent
                 devices with different sensors, different lenses and different clocks. Before a ZED depth
-                value can be used in the Sony image, two questions must be answered: <em>when</em> did both
-                cameras see the same moment, and <em>where</em> exactly is the Sony relative to the ZED?
-                The figures below come from one calibration recording (dataset_05, about five minutes).
+                value can be used in the plate image, two questions must be answered: <em>when</em> did both
+                cameras see the same moment, and <em>where</em> exactly is the plate camera relative to the ZED?
+                The figures below come from one calibration recording (dataset_06: Blackmagic URSA Mini Pro 12K with a Sigma 24–70 mm at 24 mm, about three minutes).
             </p>
 
             <!-- ── Temporal ─────────────────────────────────────────── -->
             <div class="sub-heading">Temporal Alignment</div>
             <p>
-                The ZED stores a timestamp with every frame; the Sony recording has an exact, constant
-                30 frames per second. Both clocks run in real time, so the two time axes differ only by an
-                offset. It is measured in two independent ways that must agree: the moment both lenses
+                The ZED stores a timestamp with every frame; the plate recording stores the presentation
+                time of every frame in its container, which stays correct even when the recorder skips frames.
+                Both clocks run in real time, so the two time axes differ only by an offset. It is measured in two independent ways that must agree: the moment both lenses
                 are covered with a card (visible as a dark period in both cameras), and the correlation of
                 image motion between the two cameras over thousands of frames. The pipeline then checks
-                that the offset does not drift over the recording and pairs every Sony frame with the ZED
+                that the offset does not drift over the recording and pairs every plate frame with the ZED
                 frame taken closest in time. Frames the ZED dropped are excluded rather than guessed.
             </p>
             <div class="stat-row">
                 <div class="stat-box">
-                    <div class="stat-value cyan">−1682.8 ms</div>
+                    <div class="stat-value cyan">+4356.8 ms</div>
                     <div class="stat-label">Measured offset<br>between the two clocks</div>
                 </div>
                 <div class="stat-box">
-                    <div class="stat-value cyan">0.987</div>
+                    <div class="stat-value cyan">0.980</div>
                     <div class="stat-label">Motion correlation<br>at the offset</div>
                 </div>
                 <div class="stat-box">
-                    <div class="stat-value cyan">7,817</div>
+                    <div class="stat-value cyan">4,637</div>
                     <div class="stat-label">Frame pairs within<br>20 ms of each other</div>
                 </div>
             </div>
             <div class="plots-pair-wrapper reveal">
                 <div class="plots-pair-header">
                     <span class="data-panel-title cyan">Measuring the Offset</span>
-                    <span class="data-panel-badge">dataset_05 · 8,919 Sony frames</span>
+                    <span class="data-panel-badge">dataset_06 · 5,166 plate frames</span>
                 </div>
                 <div class="plots-pair">
                     <div class="data-panel">
@@ -1543,7 +1550,7 @@
                         <img src="assets/temporal/sync_luma.png" alt="Average brightness of both cameras over time, with cover events" />
                         <div class="data-panel-caption">
                             Average brightness of every frame, both cameras, the ZED shifted by the offset.
-                            Grey bands: lenses covered. Green lines: the usable window. With the right offset
+                            Grey band: lenses covered. Green lines: the usable window. With the right offset
                             the two curves rise and fall together.
                         </div>
                     </div>
@@ -1554,7 +1561,7 @@
                         <img src="assets/temporal/sync_correlation.png" alt="Correlation of image motion against candidate offset" />
                         <div class="data-panel-caption">
                             How well the two cameras' motion matches for each candidate offset. One high,
-                            narrow peak (r = 0.987, next best 0.62) means the offset is unambiguous.
+                            narrow peak (r = 0.980, next best 0.59) means the offset is unambiguous.
                         </div>
                     </div>
                 </div>
@@ -1562,7 +1569,7 @@
             <div class="plots-pair-wrapper reveal">
                 <div class="plots-pair-header">
                     <span class="data-panel-title cyan">Checking the Result</span>
-                    <span class="data-panel-badge">drift 56 ± 21 ppm · not applied</span>
+                    <span class="data-panel-badge">drift 62 ± 26 ppm · not applied</span>
                 </div>
                 <div class="plots-pair">
                     <div class="data-panel">
@@ -1571,7 +1578,7 @@
                         </div>
                         <img src="assets/temporal/sync_drift.png" alt="Offset measured in sliding windows along the recording" />
                         <div class="data-panel-caption">
-                            The offset measured again in 40-second windows. If one clock ran faster, the
+                            The offset measured again in windows along the recording. If one clock ran faster, the
                             points would form a slope. Inside the green band (half a frame) one constant
                             offset pairs every frame correctly.
                         </div>
@@ -1582,7 +1589,7 @@
                         </div>
                         <img src="assets/temporal/sync_residuals.png" alt="Time difference between paired frames" />
                         <div class="data-panel-caption">
-                            Time between each Sony frame and its ZED partner: spread evenly up to about
+                            Time between each plate frame and its ZED partner: spread evenly up to about
                             half a frame, because the ZED records slightly slower than 30 fps. None exceeds 20 ms.
                         </div>
                     </div>
@@ -1591,13 +1598,14 @@
             <div class="data-panel reveal">
                 <div class="data-panel-header">
                     <span class="data-panel-title cyan">Frame Offset Over the Recording</span>
-                    <span class="data-panel-badge">93 ZED frames dropped in 24 gaps</span>
+                    <span class="data-panel-badge">12 ZED frames missing · ~30 plate frames skipped by the recorder</span>
                 </div>
-                <img src="assets/temporal/drift_comparison.jpg" alt="Sony frame number minus paired ZED frame number over the recording" />
+                <img src="assets/temporal/drift_comparison.jpg" alt="Plate frame number minus paired ZED frame number over the recording" />
                 <div class="data-panel-caption">
-                    Sony frame number minus the paired ZED frame number. It grows steadily because the ZED records
-                    about 29.86 frames per second, and it jumps where the ZED dropped frames. The red curve is the
-                    filtered mapping that is compiled; with time-based pairing it is identical to the raw one.
+                    Plate frame number minus the paired ZED frame number. It grows steadily because the ZED records
+                    about 29.86 frames per second, and it steps where either camera dropped frames; the shaded step is
+                    the plate recorder skipping about 8 frames. Frame numbers are not times: pairing by the container's
+                    frame times keeps every pair within 20 ms across these steps.
                 </div>
             </div>
 
@@ -1607,9 +1615,10 @@
                 A ChArUco board (11 × 8 squares, DICT_4X4_50) is held still in many poses in front of both
                 cameras. Because the board's size is known, every view gives corners whose 3D positions are
                 known and whose image positions are measured. The pipeline is built so that errors cannot hide
-                inside each other: the ZED's lens values come from its SDK, the Sony's lens is measured from
-                Sony views alone, and the rotation and translation between the cameras are then solved with
-                both lenses fixed. Every result is tested on views it was not fitted on.
+                inside each other: the ZED's lens values come from its SDK and stay fixed, and the plate camera's lens
+                is solved together with the rotation and translation between the cameras, so the ZED's metric view of
+                every board pins the plate focal length to real distances. Every result is tested on views it was not
+                fitted on.
             </p>
             <div class="param-table reveal">
                 <div class="param-row">
@@ -1621,16 +1630,16 @@
                     <div class="param-desc">Board detection in every synced frame; frames with enough well-spread corners and a still board are kept, one per pose.</div>
                 </div>
                 <div class="param-row">
-                    <div class="param-name">2 · Sony lens</div>
-                    <div class="param-desc">Five lens models fitted on 40 Sony views and scored on 118 held-out views.</div>
+                    <div class="param-name">2 · plate camera lens</div>
+                    <div class="param-desc">Five lens models fitted on 40 plate views and scored on 25 held-out views: a plate-only check and the starting point of step 4.</div>
                 </div>
                 <div class="param-row">
                     <div class="param-name">3 · Pair selection</div>
-                    <div class="param-desc">140 distinct stereo poses ordered by diversity (position, distance, tilt): 40 for calibration, 100 held out.</div>
+                    <div class="param-desc">65 distinct stereo poses ordered by diversity (position, distance, tilt): 40 for calibration, 25 held out.</div>
                 </div>
                 <div class="param-row">
                     <div class="param-name">4 · Extrinsics</div>
-                    <div class="param-desc">Rotation and translation ZED → Sony with both lenses fixed, outlier rejection and a 200-resample bootstrap.</div>
+                    <div class="param-desc">Rotation and translation ZED → plate solved together with the plate lens (focal length, principal point, distortion), the lens model chosen by cross-validation, outlier rejection and a 100-resample bootstrap.</div>
                 </div>
                 <div class="param-row">
                     <div class="param-name">5 · Validation</div>
@@ -1643,15 +1652,15 @@
             </div>
             <div class="stat-row">
                 <div class="stat-box">
-                    <div class="stat-value cyan">1.53 px</div>
+                    <div class="stat-value cyan">1.23 px</div>
                     <div class="stat-label">End-to-end error,<br>held-out pairs</div>
                 </div>
                 <div class="stat-box">
-                    <div class="stat-value cyan">±0.3 mm</div>
+                    <div class="stat-value cyan">±0.4 mm</div>
                     <div class="stat-label">Translation<br>uncertainty</div>
                 </div>
                 <div class="stat-box">
-                    <div class="stat-value cyan">1.0009</div>
+                    <div class="stat-value cyan">0.9945</div>
                     <div class="stat-label">ZED depth ÷<br>board distance</div>
                 </div>
             </div>
@@ -1663,15 +1672,15 @@
                 </div>
                 <img src="assets/spatial/detection_timeline.png" alt="Number of board corners detected per frame in both cameras" />
                 <div class="data-panel-caption">
-                    Corners found in every frame (top: Sony, bottom: ZED). Green: usable and still, the calibration
-                    candidates. The ZED loses corners in the second half, where the board is about 1.3 m away and
+                    Corners found in every frame (top: Plate camera, bottom: ZED). Green: usable and still, the calibration
+                    candidates. The ZED loses corners in the second half, where the board is 1.3 to 1.6 m away and
                     appears small in its wider lens; the pipeline needs only enough well-spread corners, not the whole board.
                 </div>
             </div>
 
             <div class="plots-pair-wrapper reveal">
                 <div class="plots-pair-header">
-                    <span class="data-panel-title cyan">Sony Lens &amp; Pair Selection</span>
+                    <span class="data-panel-title cyan">Plate Camera Lens &amp; Pair Selection</span>
                     <span class="data-panel-badge">steps 2 and 3</span>
                 </div>
                 <div class="plots-pair">
@@ -1679,11 +1688,11 @@
                         <div class="data-panel-header">
                             <span class="data-panel-title">Lens Model Comparison</span>
                         </div>
-                        <img src="assets/spatial/sony_intrinsics_models.png" alt="Reprojection error of five Sony lens models" />
+                        <img src="assets/spatial/plate_intrinsics_models.png" alt="Reprojection error of five plate camera lens models" />
                         <div class="data-panel-caption">
-                            Error of each lens model on fitted (light) and held-out (dark) views. The distortion
-                            models fit 0.2 px better but only with a 14 % longer focal length, a known trade-off;
-                            the pinhole matches the 16 mm optics and is used.
+                            Error of each lens model on fitted (light) and held-out (dark) views, from plate views alone.
+                            All five lie within 0.07 px: from mostly face-on views the plate alone cannot separate focal
+                            length from distance, so step 4 solves the lens again with the ZED.
                         </div>
                     </div>
                     <div class="data-panel">
@@ -1700,11 +1709,11 @@
                 <div class="plots-pair">
                     <div class="data-panel">
                         <div class="data-panel-header">
-                            <span class="data-panel-title">Sony Corner Coverage</span>
+                            <span class="data-panel-title">Plate camera Corner Coverage</span>
                         </div>
-                        <img src="assets/spatial/sony_intrinsics_coverage.png" alt="Sony corners used for the lens calibration" />
+                        <img src="assets/spatial/plate_intrinsics_coverage.png" alt="Plate corners used for the lens calibration" />
                         <div class="data-panel-caption">
-                            Every corner used to measure the Sony lens. A lens model is only trustworthy where it
+                            Every corner used to measure the plate camera lens. A lens model is only trustworthy where it
                             has seen corners, so coverage up to the edges matters.
                         </div>
                     </div>
@@ -1712,10 +1721,10 @@
                         <div class="data-panel-header">
                             <span class="data-panel-title">Distortion Left Out at Runtime</span>
                         </div>
-                        <img src="assets/spatial/sony_runtime_displacement.png" alt="Displacement between the selected lens model and the pinhole runtime model" />
+                        <img src="assets/spatial/plate_runtime_displacement.png" alt="Displacement between the selected lens model and the pinhole runtime model" />
                         <div class="data-panel-caption">
-                            How far the runtime's pinhole camera differs from the selected lens model, per pixel.
-                            The selected model is the pinhole itself, so the map is zero (the scale shows 10⁻¹³ px rounding).
+                            How far the runtime's pinhole camera differs from the jointly solved lens, per pixel: zero at the
+                            centre, 27 px at the edge of the central 80 %, 40 px in the corners (barrel distortion at 24 mm).
                         </div>
                     </div>
                 </div>
@@ -1724,22 +1733,22 @@
             <h3>Validation — Does the Calibration Predict?</h3>
             <p>
                 The validation does not ask how well the calibration fits its own data, but how well it predicts
-                new data. The board pose seen by the ZED is moved into the Sony with the calibration and compared
-                with where the Sony actually saw the corners (corner transfer, 2.00 px on held-out pairs). The same
-                test through the ZED's <em>measured depth</em>, the path the live system uses, gives 1.53 px. A
-                "Sony floor" (1.29 px: the board pose fitted to the Sony alone) shows what no calibration can remove.
-                The calibration is graded on what it adds above that floor: 1.53 px, <em>Acceptable</em>.
+                new data. The board pose seen by the ZED is moved into the plate camera with the calibration and compared
+                with where the plate camera actually saw the corners (corner transfer, 0.93 px on held-out pairs). The same
+                test through the ZED's <em>measured depth</em>, the path the live system uses, gives 1.23 px. A
+                "Plate floor" (0.74 px: the board pose fitted to the plate camera alone) shows what no calibration can remove.
+                The calibration is graded on what it adds above that floor: 0.56 px, <em>Good</em>.
             </p>
             <div class="data-panel reveal">
                 <div class="data-panel-header">
                     <span class="data-panel-title cyan">Reprojection Error Analysis</span>
-                    <span class="data-panel-badge">40 calibration · 100 held-out pairs</span>
+                    <span class="data-panel-badge">39 calibration · 25 held-out pairs</span>
                 </div>
-                <img src="assets/spatial/reprojection_error_analysis.png" alt="Error distribution and per-pair error with the Sony floor" />
+                <img src="assets/spatial/reprojection_error_analysis.png" alt="Error distribution and per-pair error with the plate floor" />
                 <div class="data-panel-caption">
-                    Left: the error of every predicted corner. Right: the error of each pair (bar) and that pair's Sony
+                    Left: the error of every predicted corner. Right: the error of each pair (bar) and that pair's plate camera
                     floor (dot). A bar far above its dot is error added by the camera-to-camera chain; a bar close to its
-                    dot is error already present in the Sony image.
+                    dot is error already present in the plate image.
                 </div>
             </div>
             <div class="data-panel reveal">
@@ -1750,14 +1759,14 @@
                 <img src="assets/spatial/error_vs_distance.png" alt="Per-pair error against board distance" />
                 <div class="data-panel-caption">
                     Error of each pair against the board's distance from the ZED. A translation error grows towards the
-                    camera; a rotation error does not depend on distance. The largest errors are at 0.6 m, where the board
-                    reaches the edges of the Sony frame.
+                    camera; a rotation error does not depend on distance. Every pair stays between 0.5 and 2 px from
+                    0.64 to 1.43 m, with no trend towards the camera.
                 </div>
             </div>
             <div class="data-panel reveal">
                 <div class="data-panel-header">
                     <span class="data-panel-title cyan">Signed Bias Against Inverse Distance</span>
-                    <span class="data-panel-badge">implied translation error 0.1–0.4 mm</span>
+                    <span class="data-panel-badge">implied translation error 0.0–0.4 mm</span>
                 </div>
                 <img src="assets/spatial/bias_vs_inverse_distance.png" alt="Average signed error against inverse distance with fitted lines" />
                 <div class="data-panel-caption">
@@ -1778,24 +1787,32 @@
                         </div>
                         <img src="assets/spatial/depth_scale_check.png" alt="ZED depth divided by board-pose distance" />
                         <div class="data-panel-caption">
-                            ZED depth divided by the distance computed from the board's size: within ±1 % of 1.0 at
-                            every distance, so depth and calibration share one scale.
+                            ZED depth divided by the distance computed from the board's size: median 0.9945, the ZED
+                            depth 0.55 % shorter than the board geometry, just outside the 0.5 % tolerance.
                         </div>
                     </div>
                     <div class="data-panel">
                         <div class="data-panel-header">
-                            <span class="data-panel-title">Error Across the Sony Frame</span>
+                            <span class="data-panel-title">Error Across the Plate Frame</span>
                         </div>
-                        <img src="assets/spatial/error_across_sony_frame.png" alt="Corner error against distance from the image centre" />
+                        <img src="assets/spatial/error_across_plate_frame.png" alt="Corner error against distance from the image centre" />
                         <div class="data-panel-caption">
-                            Error against distance from the image centre: about 1.7 px up to 800 px, rising to about 3 px
-                            towards the corners, where the pinhole model leaves out the lens's residual distortion.
+                            Error against distance from the image centre. With the full lens model (blue) about 1 px out to
+                            the frame edges; without the distortion (red, the current pinhole runtime) up to 27 px.
                         </div>
                     </div>
                 </div>
             </div>
             <div class="finding reveal">
-                <strong>The board was 1.3 % larger than designed.</strong> With the design square length (28 mm), the
+                <strong>A low lens error did not mean a correct lens.</strong> Calibrated from the plate views alone, the
+                URSA lens fitted with 0.65 px error, but with a 10 % too long focal length and the wrong sign of
+                distortion: from face-on board views, focal length and distance trade off. Held fixed, that lens forced
+                the camera-to-camera translation to compensate, and the result predicted new views with 16 px error.
+                Solving the lens together with the translation, with the ZED measuring every board's distance, gave
+                0.93 px from the same recording. The joint solve is now the pipeline's default.
+            </div>
+            <div class="finding reveal">
+                <strong>The board was 1.3 % larger than designed (dataset_05).</strong> With the design square length (28 mm), the
                 ZED's measured depth read 1.4 % farther than the board geometry, and the error through the live depth
                 path was 3.3 px with a systematic shift growing towards the camera. Measuring the print (312 mm over 11
                 squares, 28.36 mm per square) brought the ratio to 1.0009 and the error to 1.53 px. Every distance a
@@ -1805,14 +1822,14 @@
             <div class="plots-pair-wrapper reveal">
                 <div class="plots-pair-header">
                     <span class="data-panel-title cyan">Corner Coverage of the Stereo Pairs</span>
-                    <span class="data-panel-badge">dataset_05 · 140 pairs</span>
+                    <span class="data-panel-badge">dataset_06 · 65 pairs</span>
                 </div>
                 <div class="plots-pair">
                     <div class="data-panel">
                         <div class="data-panel-header">
-                            <span class="data-panel-title">Sony α — RGB Camera</span>
+                            <span class="data-panel-title">Plate Camera — RGB</span>
                         </div>
-                        <img src="assets/spatial/corner_coverage_sony_rgb.png" alt="Sony corner coverage of the selected pairs" />
+                        <img src="assets/spatial/corner_coverage_plate_rgb.png" alt="Plate corner coverage of the selected pairs" />
                     </div>
                     <div class="data-panel">
                         <div class="data-panel-header">
@@ -1822,22 +1839,22 @@
                     </div>
                 </div>
                 <div class="data-panel-caption" style="background:var(--surface);">
-                    The Sony coverage reaches the frame edges; the ZED's wider lens sees the same boards smaller and
-                    closer to its centre. Coverage of the Sony frame is what matters, because that is where the result is used.
+                    The plate camera coverage reaches the frame edges; the ZED's wider lens sees the same boards smaller and
+                    closer to its centre. Coverage of the plate frame is what matters, because that is where the result is used.
                 </div>
             </div>
             <div class="stat-row">
                 <div class="stat-box">
-                    <div class="stat-value cyan">16.48 mm</div>
+                    <div class="stat-value cyan">24.85 mm</div>
                     <div class="stat-label">Virtual camera<br>focal length</div>
                 </div>
                 <div class="stat-box">
-                    <div class="stat-value cyan">70.53°</div>
+                    <div class="stat-value cyan">54.02°</div>
                     <div class="stat-label">Horizontal field<br>of view</div>
                 </div>
                 <div class="stat-box">
-                    <div class="stat-value cyan">14.1 cm</div>
-                    <div class="stat-label">Sony–ZED<br>optical-centre distance</div>
+                    <div class="stat-value cyan">9.4 cm</div>
+                    <div class="stat-label">Plate camera–ZED<br>optical-centre distance</div>
                 </div>
             </div>
         </div>
@@ -1849,7 +1866,7 @@
             <div class="section-label green">04 — Depth Occlusion</div>
             <h2>Real Surfaces<br>in Front of CG</h2>
             <p>
-                For every pixel of the Sony image, the composite decides whether the real scene or the CG element
+                For every pixel of the plate image, the composite decides whether the real scene or the CG element
                 is closer to the camera. The real distance comes from the ZED depth map; the CG distance from Unreal
                 Engine. When the real surface is closer, the camera image wins and the performer hides the CG.
                 Depth errors show up in two ways: CG appearing on the performer (show-through), and holes cut into CG
@@ -1867,7 +1884,7 @@
                 </div>
                 <div class="param-row">
                     <div class="param-name">Reproject · HLSL</div>
-                    <div class="param-desc">For every Sony pixel, a walk along its line of sight through the ZED depth map finds the first real surface, using the calibration above. Invalid pixels are stepped over; areas hidden from the ZED take the background depth behind them.</div>
+                    <div class="param-desc">For every plate pixel, a walk along its line of sight through the ZED depth map finds the first real surface, using the calibration above. Invalid pixels are stepped over; areas hidden from the ZED take the background depth behind them.</div>
                 </div>
                 <div class="param-row">
                     <div class="param-name">Median · 5×5</div>
@@ -1879,7 +1896,7 @@
                 </div>
                 <div class="param-row">
                     <div class="param-name">Edges</div>
-                    <div class="param-desc">Feathering and image-guided snapping of the matte edge to edges in the Sony image.</div>
+                    <div class="param-desc">Feathering and image-guided snapping of the matte edge to edges in the plate image.</div>
                 </div>
             </div>
             <div class="finding green reveal">
@@ -1959,7 +1976,7 @@
             </div>
             <p>
                 The removal rate is a proxy: it shows that the gate targets the right pixels, not how often the live
-                composite is wrong. Next to every foreground object there is also a strip the Sony sees and the ZED,
+                composite is wrong. Next to every foreground object there is also a strip the plate camera sees and the ZED,
                 about 14 cm away, cannot; the reprojection fills it with the background depth, which is correct but carries
                 no detail of its own.
             </p>

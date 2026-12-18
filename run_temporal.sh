@@ -37,7 +37,7 @@ echo "===================================================="
 echo "Starting Full Temporal Pipeline for dataset: $DATASET"
 echo "===================================================="
 
-run_step "[1/4] Mapping Sony frames to ZED frames..." \
+run_step "[1/4] Mapping plate frames to ZED frames..." \
   python3 temporal_alignment/sync_frames.py --dataset "$DATASET" "$@"
 
 run_step "[2/4] Smoothing the mapping..." \

@@ -13,9 +13,9 @@ OpenCV camera frame (used for all calibration maths and by the HLSL
 reprojection shader):
     x right, y down, z forward. Right-handed. Units: metres.
 
-Extrinsics (R, T) map a point from the ZED left camera frame to the Sony
+Extrinsics (R, T) map a point from the ZED left camera frame to the plate camera
 camera frame:
-    X_sony = R @ X_zed + T
+    X_plate = R @ X_zed + T
 
 Unreal Engine frame (used only for the BP_TrackerAnchor offset):
     X forward, Y right, Z up. Left-handed. Units: centimetres.
@@ -43,7 +43,7 @@ import numpy as np
 # Board definition (calib.io ChArUco board)
 # ---------------------------------------------------------------------------
 # The square length is the single metric scale of the whole calibration: every
-# board pose, the ZED-to-Sony translation and the comparison against the ZED
+# board pose, the ZED-to-plate translation and the comparison against the ZED
 # SDK depth inherit it. It must be the MEASURED size of the printed board, not
 # the nominal size of the design file, because printers commonly scale a page
 # by one to a few percent.
@@ -118,7 +118,7 @@ def check_board_matches(recorded, producer):
         raise SystemExit(
             f"[ERROR] The output of {producer} does not record the board size it was made with "
             f"(written by an older pipeline version). Re-run the spatial pipeline from step 2:\n"
-            f"        ./run_spatial.sh <dataset> --sony-model pinhole --from-step 2"
+            f"        ./run_spatial.sh <dataset> --plate-model pinhole --from-step 2"
         )
     old = float(recorded["square_length_m"])
     if abs(old - SQUARE_LENGTH) > BOARD_SCALE_TOLERANCE * SQUARE_LENGTH:
@@ -153,12 +153,13 @@ MIN_BOARD_COVERAGE = 0.25  # fraction of FULL_INNER_AREA covered by the convex h
 # board as moving, while the median follows the motion of the board as a
 # whole. A frame is still when its motion is at most the threshold.
 #
-# The Sony camera decides which frames are still: its focal length is about
-# twice that of the ZED, so the same board motion produces about twice the
-# pixel displacement and a clearer signal. Both cameras sit on one rigid rig
-# and observe the same board, so a board that is still in the Sony image is
+# The plate camera decides which frames are still: its focal length is usually
+# well above that of the ZED (about 1.3 to 2 times for the recorded rigs), so
+# the same board motion produces a larger pixel displacement and a clearer
+# signal. Both cameras sit on one rigid rig
+# and observe the same board, so a board that is still in the plate image is
 # physically still. The ZED threshold is therefore intentionally lenient: it
-# only rejects frames in which the ZED image shows clear motion that the Sony
+# only rejects frames in which the ZED image shows clear motion that the plate camera
 # image does not explain, such as a frame taken at a different moment. Pairs
 # that are inconsistent for any other reason are removed later by the outlier
 # rejection of stereo_calibrate.py.
@@ -167,8 +168,8 @@ MIN_BOARD_COVERAGE = 0.25  # fraction of FULL_INNER_AREA covered by the convex h
 # pose. Each hold contributes at most one view, so no single pose is counted
 # several times.
 STILL_OFFSET = 3
-STILL_THRESHOLD_PX = {"sony": 1.5, "zed": 3.0}
-HOLD_SPLIT_PX = {"sony": 4.0, "zed": 2.5}
+STILL_THRESHOLD_PX = {"plate": 1.5, "zed": 3.0}
+HOLD_SPLIT_PX = {"plate": 4.0, "zed": 2.5}
 
 # ---------------------------------------------------------------------------
 # Frame selection
@@ -195,16 +196,16 @@ MIN_TILT_DEG = 20.0
 # Validation grading
 # ---------------------------------------------------------------------------
 # The held-out corner transfer error contains two parts:
-#   floor   what the Sony detections and the Sony lens model cannot explain
+#   floor   what the plate detections and the plate camera lens model cannot explain
 #           even with a perfect calibration. Measured per pair by fitting the
-#           board pose to the Sony corners alone (six free parameters).
-#   excess  what the ZED-to-Sony chain adds on top: extrinsic error plus the
+#           board pose to the plate corners alone (six free parameters).
+#   excess  what the ZED-to-plate chain adds on top: extrinsic error plus the
 #           error of the board pose seen by the ZED.
 # Independent errors add in squares, so excess = sqrt(transfer^2 - floor^2).
 # The grade is given on the excess, because only the excess can be improved by
-# a better extrinsic calibration; the floor belongs to the Sony camera and its
-# lens model. Thresholds in Sony pixels (1 px at fx 1358 is 0.04 degrees, or
-# 0.7 mm at 1 m):
+# a better extrinsic calibration; the floor belongs to the plate camera and its
+# lens model. Thresholds in plate pixels (for example, 1 px at fx 1358 is 0.04
+# degrees, or 0.7 mm at 1 m):
 GRADE_EXCELLENT_PX = 0.5  # below the localisation noise of a single corner
 GRADE_GOOD_PX = 1.0
 GRADE_ACCEPTABLE_PX = 2.0
@@ -222,7 +223,7 @@ RUNTIME_BIAS_WARN_PX = 1.0
 # Distance bins (metres) used for every error-versus-distance report.
 DISTANCE_BINS_M = [0.0, 0.8, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 100.0]
 
-CAMERAS = ("sony", "zed")
+CAMERAS = ("plate", "zed")
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -238,7 +239,7 @@ def paths(dataset):
     return {
         "raw": os.path.join(data, "raw", dataset),
         "synced": os.path.join(data, "synced", dataset),
-        "synced_sony": os.path.join(data, "synced", dataset, "sony_rgb"),
+        "synced_plate": os.path.join(data, "synced", dataset, "plate_rgb"),
         "synced_zed": os.path.join(data, "synced", dataset, "zed_rgb"),
         "synced_depth": os.path.join(data, "synced", dataset, "zed_depth"),
         "picked": os.path.join(data, "picked_for_alignment", dataset),
@@ -248,7 +249,7 @@ def paths(dataset):
         "zed_intrinsics": os.path.join(json_out, "zed_intrinsics.json"),
         "detections": os.path.join(json_out, "detections.json.gz"),
         "detection_summary": os.path.join(json_out, "detection_summary.json"),
-        "sony_intrinsics": os.path.join(json_out, "sony_intrinsics.json"),
+        "plate_intrinsics": os.path.join(json_out, "plate_intrinsics.json"),
         "pair_selection": os.path.join(json_out, "pair_selection.json"),
         "calibration": os.path.join(json_out, "spatial_calibration.json"),
         "validation": os.path.join(json_out, "validation_report.json"),
@@ -585,14 +586,14 @@ def load_zed_intrinsics(dataset):
     return K, np.zeros(5), size
 
 
-def load_sony_intrinsics(dataset, which):
-    """Sony intrinsics written by calibrate_sony_intrinsics.py.
+def load_plate_intrinsics(dataset, which):
+    """Plate camera intrinsics written by calibrate_plate_intrinsics.py.
 
     which: 'physical' for the model selected on held-out error, 'runtime'
     for the pinhole model used by the Unreal Engine shader and camera.
     Returns (K, D, image_size, model_name).
     """
-    info = load_json(paths(dataset)["sony_intrinsics"], "calibrate_sony_intrinsics.py")
+    info = load_json(paths(dataset)["plate_intrinsics"], "calibrate_plate_intrinsics.py")
     entry = info[which]
     K = np.asarray(entry["camera_matrix"], dtype=np.float64)
     D = np.asarray(entry["distortion_coeffs"], dtype=np.float64).reshape(-1)
@@ -686,19 +687,19 @@ def ue_rotator_from_axes(x_axis, y_axis, z_axis):
     return pitch, yaw, roll
 
 
-def sony_pose_in_zed_ue(R, T):
-    """Pose of the Sony camera relative to the ZED left camera in the ZED's
+def plate_pose_in_zed_ue(R, T):
+    """Pose of the plate camera relative to the ZED left camera in the ZED's
     local Unreal axes.
 
     Returns (location_cm, (pitch, yaw, roll) in degrees). The location is the
-    Sony optical centre; the rotation turns the ZED's view direction into the
-    Sony's view direction.
+    Plate camera optical centre; the rotation turns the ZED's view direction into the
+    Plate camera's view direction.
     """
     R = np.asarray(R, dtype=np.float64)
     T = np.asarray(T, dtype=np.float64).reshape(3)
-    centre_cv = -R.T @ T  # Sony optical centre in the ZED OpenCV frame
+    centre_cv = -R.T @ T  # plate camera optical centre in the ZED OpenCV frame
     location_cm = CV_TO_UE @ centre_cv * 100.0
-    # Sony camera axes expressed in the ZED OpenCV frame (columns of R^T).
+    # Plate camera axes expressed in the ZED OpenCV frame (columns of R^T).
     forward_cv = R.T @ np.array([0.0, 0.0, 1.0])
     right_cv = R.T @ np.array([1.0, 0.0, 0.0])
     up_cv = R.T @ np.array([0.0, -1.0, 0.0])

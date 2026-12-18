@@ -29,7 +29,7 @@ with temporal_alignment/extract_frames.py.
 
 Stage 4 (temporal_smooth, below) is unrelated to the DTW frame-index
 smoothing in temporal_alignment/smooth_frames_mapping.py. That earlier fix
-corrects which ZED frame index corresponds to which Sony frame index --
+corrects which ZED frame index corresponds to which plate frame index --
 a dataset-synchronisation bookkeeping problem, solved once per dataset.
 Stage 4 smooths pixel VALUES (the alpha/depth signal itself) across live
 frames during compositing to reduce visual flicker -- a different signal,
@@ -114,7 +114,7 @@ def guided_filter_alpha(alpha, guide_rgb, radius=8, eps=1e-2):
 
     Requires `alpha` and `guide_rgb` to be pixel-aligned in the same
     camera space. The synced offline dataset currently provides ZED-native
-    depth only; the Sony plate is not yet reprojected into ZED space (or
+    depth only; the plate camera plate is not yet reprojected into ZED space (or
     vice versa), so this stage cannot be exercised against real data until
     that reprojection step exists. Left unimplemented pending that
     decision rather than implemented against unaligned data that would

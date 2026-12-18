@@ -2,7 +2,7 @@
 """
 sync_frames.py
 ==============
-Temporal alignment, step 1: maps every Sony frame to the ZED frame captured at
+Temporal alignment, step 1: maps every plate frame to the ZED frame captured at
 the same moment.
 
 Method "time" (default)
@@ -11,11 +11,12 @@ Both recordings carry their own time axis:
   * ZED: the camera timestamp of every SVO frame (zed_frames.csv, written by
     extract_frames.py). Frames dropped during recording appear as gaps in the
     timestamps and are therefore handled exactly.
-  * Sony: the MP4 written by OBS has a constant frame rate, so frame j is at
-    j / fps seconds from the start of the file (sony_frames.csv).
+  * Plate: the plate video (an OBS MP4 or a capture-card recording) has a
+    constant frame rate, so frame j is at j / fps seconds from the start of
+    the file (plate_frames.csv).
 Both clocks run in real time, so the two time axes differ by an offset b:
 
-    t_zed = t_sony + b      (seconds, each measured from its own first frame)
+    t_zed = t_plate + b     (seconds, each measured from its own first frame)
 
 A difference in clock rate between the two machines would make b change
 slowly over the recording. It is measured (drift check) and applied only
@@ -43,11 +44,11 @@ frame_mapping_full.json; no file is deleted.
 
 Outputs (data/json_output/<dataset>/)
 -------------------------------------
-    frame_mapping.json        {sony frame: zed frame} for the active window, both
-                              1-based indices into the sorted sony_rgb / zed_rgb
+    frame_mapping.json        {plate frame: zed frame} for the active window, both
+                              1-based indices into the sorted plate_rgb / zed_rgb
                               files (the format read by smooth_frames_mapping.py)
     frame_mapping_full.json   the same for the whole overlap
-    frame_mapping_detail.csv  one row per saved Sony frame: times, matched ZED
+    frame_mapping_detail.csv  one row per saved plate frame: times, matched ZED
                               frame, residual and flags
     sync_report.json          offsets, events, drift check and decisions
 Plots: data/plots/<dataset>/sync/
@@ -75,7 +76,7 @@ import numpy as np
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# Sony frames whose motion to the previous frame is below this value (mean
+# Plate frames whose motion to the previous frame is below this value (mean
 # absolute grey-level difference, 0-255) are treated as repeated frames.
 DUPLICATE_MOTION = 0.01
 # A ZED frame interval longer than this many nominal periods is a gap.
@@ -116,7 +117,14 @@ def load_zed(path):
     }
 
 
-def load_sony(path, fps):
+def load_plate(path, fps, clock="index"):
+    """Plate frames and their time axis.
+
+    clock "index": frame j is at j / fps (constant frame rate, the default).
+    clock "container": the container timestamp of each frame, relative to the
+    first frame. Use it when the recorder dropped frames and wrote the gaps
+    into the container timing (frame indices then no longer equal time).
+    """
     with open(path, newline="") as f:
         rows = list(csv.DictReader(f))
     if not rows:
@@ -125,9 +133,16 @@ def load_sony(path, fps):
     container_ms = np.array([_float(r["container_ms"]) for r in rows])
     if not fps or fps <= 0:
         fps = 1000.0 / float(np.nanmedian(np.diff(container_ms)))
+    t = idx / fps
+    if clock == "container":
+        if not np.all(np.isfinite(container_ms)):
+            sys.exit(f"[ERROR] {path} has missing container times; --plate-clock container is not usable")
+        t = (container_ms - container_ms[0]) / 1000.0
+        if np.any(np.diff(t) <= 0):
+            sys.exit(f"[ERROR] container times in {path} are not increasing; use --plate-clock index")
     return {
-        "name": "Sony",
-        "t": idx / fps,
+        "name": "Plate",
+        "t": t,
         "fps": float(fps),
         "container_ms": container_ms,
         "saved": np.array([int(r["saved_index"]) for r in rows]),
@@ -208,7 +223,7 @@ class ZedMotion:
 
 
 def pearson_at(offsets, s_t, s_x, zed):
-    """Exact Pearson correlation between Sony samples and ZED motion at s_t + offset."""
+    """Exact Pearson correlation between plate samples and ZED motion at s_t + offset."""
     r = np.full(len(offsets), np.nan)
     n = np.zeros(len(offsets), dtype=int)
     for i, b in enumerate(offsets):
@@ -233,7 +248,7 @@ def refine_peak(offsets, r):
     return float(b), float(peak)
 
 
-def motion_offset(sony, zed_stream, max_offset, sony_invalid, zed_invalid):
+def motion_offset(plate, zed_stream, max_offset, plate_invalid, zed_invalid):
     """Coarse (grid, FFT) and fine (exact) search of the offset from motion correlation.
 
     Frames around cover events are excluded by the caller, so this estimate is
@@ -241,13 +256,13 @@ def motion_offset(sony, zed_stream, max_offset, sony_invalid, zed_invalid):
     cover would otherwise dominate the correlation and carry their own
     frame-quantisation error into it.
     """
-    s_t, s_x = motion_samples(sony, invalid=sony_invalid)
+    s_t, s_x = motion_samples(plate, invalid=plate_invalid)
     z_t, z_x = motion_samples(zed_stream, invalid=zed_invalid)
     max_gap = GAP_FACTOR * zed_stream["period"]
     h = COARSE_STEP_S
-    grid_s = np.arange(0.0, sony["t"][-1] + h, h)
+    grid_s = np.arange(0.0, plate["t"][-1] + h, h)
     grid_z = np.arange(0.0, zed_stream["t"][-1] + h, h)
-    x, mx = resample(s_t, s_x, grid_s, GAP_FACTOR * sony["period"] * 2)
+    x, mx = resample(s_t, s_x, grid_s, GAP_FACTOR * plate["period"] * 2)
     y, my = resample(z_t, z_x, grid_z, max_gap)
     min_n = int(20.0 / h)  # at least 20 s of overlap
     lags, r, n = masked_pearson(y, my, x, mx, min_n)
@@ -413,7 +428,7 @@ def _edges(seg):
 
 
 def match_events(seg_s, seg_z, tol, max_offset):
-    """Offset that pairs the most Sony and ZED dark-segment edges."""
+    """Offset that pairs the most plate camera and ZED dark-segment edges."""
     candidates = []
     for ss in seg_s:
         for kind, ts in _edges(ss):
@@ -470,21 +485,21 @@ def run_time_method(args):
     out_dir = os.path.join(BASE_DIR, "data", "json_output", ds)
     plot_dir = os.path.join(BASE_DIR, "data", "plots", ds, "sync")
     os.makedirs(out_dir, exist_ok=True)
-    zed_csv, sony_csv = os.path.join(ext_dir, "zed_frames.csv"), os.path.join(
-        ext_dir, "sony_frames.csv"
+    zed_csv, plate_csv = os.path.join(ext_dir, "zed_frames.csv"), os.path.join(
+        ext_dir, "plate_frames.csv"
     )
-    if not (os.path.isfile(zed_csv) and os.path.isfile(sony_csv)):
+    if not (os.path.isfile(zed_csv) and os.path.isfile(plate_csv)):
         sys.exit(
-            f"[ERROR] {zed_csv} or {sony_csv} not found. Run the current extract_frames.py "
+            f"[ERROR] {zed_csv} or {plate_csv} not found. Run the current extract_frames.py "
             "first (it writes the timing files), or use --method dtw."
         )
     info_path = os.path.join(ext_dir, "extraction_info.json")
     info = json.load(open(info_path)) if os.path.isfile(info_path) else {}
-    fps_sony = info.get("sony", {}).get("fps")
+    fps_plate = info.get("plate", {}).get("fps")
     zed_skip = int(info.get("skip", 1))
 
     zed = load_zed(zed_csv)
-    sony = load_sony(sony_csv, fps_sony)
+    plate = load_plate(plate_csv, fps_plate, args.plate_clock)
 
     print(f"\n{'=' * 60}\n  Time-based temporal alignment - {ds}\n{'=' * 60}\n")
     z_dt = np.diff(zed["t"])
@@ -494,20 +509,20 @@ def run_time_method(args):
         f"  ZED : {len(zed['t'])} frames, {zed['t'][-1]:.2f} s, {1.0 / zed['period']:.3f} fps (median), "
         f"{len(gaps)} gaps, about {lost} frames missing"
     )
-    duplicates = np.isfinite(sony["motion"]) & (sony["motion"] < DUPLICATE_MOTION)
+    duplicates = np.isfinite(plate["motion"]) & (plate["motion"] < DUPLICATE_MOTION)
     dup_idx = np.flatnonzero(duplicates)
     print(
-        f"  Sony: {len(sony['t'])} frames, {sony['t'][-1]:.2f} s, {sony['fps']:.3f} fps (container), "
+        f"  Plate: {len(plate['t'])} frames, {plate['t'][-1]:.2f} s, {plate['fps']:.3f} fps (container), "
         f"{len(dup_idx)} repeated frames"
     )
-    cms = sony["container_ms"]
+    cms = plate["container_ms"]
     if np.isfinite(cms).sum() > 10:
-        dev = cms / 1000.0 - sony["t"]
+        dev = cms / 1000.0 - plate["t"]
         dev = dev[np.isfinite(dev)]
         spread = float((np.percentile(dev, 99) - np.percentile(dev, 1)) * 1000)
         if spread > 2.0:
             print(
-                f"  [WARN] Sony container timestamps deviate from a constant frame rate "
+                f"  [WARN] Plate container timestamps deviate from a constant frame rate "
                 f"(1-99 % spread {spread:.1f} ms). The file may have a variable frame rate."
             )
 
@@ -530,29 +545,29 @@ def run_time_method(args):
                 for g in gaps
             ],
         },
-        "sony": {
-            "frames": len(sony["t"]),
-            "duration_s": float(sony["t"][-1]),
-            "fps": sony["fps"],
+        "plate": {
+            "frames": len(plate["t"]),
+            "duration_s": float(plate["t"][-1]),
+            "fps": plate["fps"],
             "repeated_frames": int(len(dup_idx)),
             "repeated_frame_indices": [int(i) for i in dup_idx[:200]],
         },
     }
 
     # --- cover events -------------------------------------------------------
-    thr_s = args.dark_threshold_sony or min(
-        40.0, 0.35 * float(np.nanmedian(sony["luma"]))
+    thr_s = args.dark_threshold_plate or min(
+        40.0, 0.35 * float(np.nanmedian(plate["luma"]))
     )
     thr_z = args.dark_threshold_zed or min(
         40.0, 0.35 * float(np.nanmedian(zed["luma"]))
     )
-    seg_s = dark_segments(sony, thr_s, args.min_dark, 0.2)
+    seg_s = dark_segments(plate, thr_s, args.min_dark, 0.2)
     seg_z = dark_segments(zed, thr_z, args.min_dark, 0.2)
     print(
-        f"\n  Dark segments (cover events): Sony {len(seg_s)} (threshold {thr_s:.1f}), "
+        f"\n  Dark segments (cover events): Plate {len(seg_s)} (threshold {thr_s:.1f}), "
         f"ZED {len(seg_z)} (threshold {thr_z:.1f})"
     )
-    for name, segs in (("Sony", seg_s), ("ZED", seg_z)):
+    for name, segs in (("Plate", seg_s), ("ZED", seg_z)):
         for s in segs:
             fall = f"{s['fall']:.3f}" if s["fall"] is not None else "start"
             rise = f"{s['rise']:.3f}" if s["rise"] is not None else "end"
@@ -579,10 +594,10 @@ def run_time_method(args):
         return out
 
     mo = motion_offset(
-        sony,
+        plate,
         zed,
         args.max_offset,
-        duplicates | near_dark(sony, seg_s, 0.5),
+        duplicates | near_dark(plate, seg_s, 0.5),
         near_dark(zed, seg_z, 0.5),
     )
     if mo:
@@ -596,9 +611,9 @@ def run_time_method(args):
         print("  Motion offset: correlation could not be computed")
 
     report["events"] = {
-        "threshold_sony": thr_s,
+        "threshold_plate": thr_s,
         "threshold_zed": thr_z,
-        "sony_segments": seg_s,
+        "plate_segments": seg_s,
         "zed_segments": seg_z,
         "match": {k: v for k, v in (ev or {}).items()},
     }
@@ -658,7 +673,7 @@ def run_time_method(args):
                 )
                 write_plots(
                     plot_dir,
-                    sony,
+                    plate,
                     zed,
                     seg_s,
                     seg_z,
@@ -686,7 +701,7 @@ def run_time_method(args):
         else:
             write_plots(
                 plot_dir,
-                sony,
+                plate,
                 zed,
                 seg_s,
                 seg_z,
@@ -704,11 +719,11 @@ def run_time_method(args):
             )
     report["motion"] = {k: v for k, v in (mo or {}).items() if not k.startswith("_")}
     print(f"\n  Offset used  : {b0 * 1000:+.1f} ms  ({decision})")
-    print("                 t_zed = t_sony + offset, each from its own first frame")
+    print("                 t_zed = t_plate + offset, each from its own first frame")
 
     # --- overlap and drift check ----------------------------------------------
     s_lo = max(0.0, -b0)
-    s_hi = min(float(sony["t"][-1]), float(zed["t"][-1]) - b0)
+    s_hi = min(float(plate["t"][-1]), float(zed["t"][-1]) - b0)
     if s_hi - s_lo < 10.0:
         sys.exit(
             f"[ERROR] The recordings overlap for only {max(0.0, s_hi - s_lo):.1f} s at this offset."
@@ -723,13 +738,16 @@ def run_time_method(args):
             f"(+-{fit['slope_se_ppm']:.1f}), {fit['change_over_span_ms']:+.1f} ms over the recording, "
             f"residual max {fit['residual_max_ms']:.1f} ms -> {'applied' if fit['apply'] else 'not applied'}"
         )
-        if fit["residual_max_ms"] > 0.5 * 1000.0 / sony["fps"]:
+        if fit["residual_max_ms"] > 0.5 * 1000.0 / plate["fps"]:
             print(
                 "  [WARN] Windowed offsets deviate from a straight line by more than half a frame; "
                 "inspect sync_drift.png (possible capture stall on one side)."
             )
     else:
         print("  Drift check  : too few reliable windows; constant offset used")
+    if args.no_drift and fit.get("apply"):
+        print("  Drift check  : correction disabled by --no-drift; constant offset used")
+        fit["apply"] = False
     s_ref = 0.5 * (s_lo + s_hi)
     if fit["apply"]:
         b_ref = float(np.polyval([fit["slope_s_per_s"], fit["intercept_s"]], s_ref))
@@ -757,7 +775,7 @@ def run_time_method(args):
             window_source = "matched cover events"
         elif seg_s:
             segs_for_window = seg_s
-            window_source = "Sony dark segments only"
+            window_source = "Plate camera dark segments only"
         elif seg_z:
             segs_for_window = [
                 {
@@ -800,7 +818,7 @@ def run_time_method(args):
         else:
             write_plots(
                 plot_dir,
-                sony,
+                plate,
                 zed,
                 seg_s,
                 seg_z,
@@ -814,14 +832,14 @@ def run_time_method(args):
             )
             sys.exit(
                 "[ERROR] No cover events found, so the active window is unknown. Inspect "
-                f"{plot_dir}/sync_luma.png and re-run with --window START END (Sony seconds) "
+                f"{plot_dir}/sync_luma.png and re-run with --window START END (Plate seconds) "
                 "or --allow-full-overlap."
             )
     window = (max(window[0], s_lo), min(window[1], s_hi))
     if window[1] - window[0] < 5.0:
         sys.exit(f"[ERROR] Active window too short: {window[0]:.2f}-{window[1]:.2f} s.")
     print(
-        f"  Active window: Sony {window[0]:.2f}-{window[1]:.2f} s "
+        f"  Active window: Plate {window[0]:.2f}-{window[1]:.2f} s "
         f"({window[1] - window[0]:.1f} s, {window_source}, guard {guard:.2f} s)"
     )
 
@@ -840,8 +858,8 @@ def run_time_method(args):
             out |= (times >= lo) & (times <= hi)
         return out
 
-    s_saved = np.flatnonzero(sony["saved"] >= 0)
-    s_times = sony["t"][s_saved]
+    s_saved = np.flatnonzero(plate["saved"] >= 0)
+    s_times = plate["t"][s_saved]
     target = s_times + offset_at(s_times)
     pos = np.clip(np.searchsorted(z_saved_t, target), 1, len(z_saved_t) - 1)
     nearer_left = np.abs(z_saved_t[pos - 1] - target) <= np.abs(z_saved_t[pos] - target)
@@ -859,9 +877,9 @@ def run_time_method(args):
         w = csv.writer(f)
         w.writerow(
             [
-                "sony_frame",
-                "sony_saved_index",
-                "sony_time_s",
+                "plate_frame",
+                "plate_saved_index",
+                "plate_time_s",
                 "zed_target_time_s",
                 "zed_saved_index",
                 "zed_grab_index",
@@ -870,24 +888,24 @@ def run_time_method(args):
                 "matched",
                 "in_window",
                 "dark",
-                "sony_repeated",
+                "plate_repeated",
                 "used",
             ]
         )
         for k in range(len(s_saved)):
             zi = int(z_saved[pos[k]])
-            sony_key, zed_val = (
-                int(sony["saved"][s_saved[k]]) + 1,
+            plate_key, zed_val = (
+                int(plate["saved"][s_saved[k]]) + 1,
                 int(zed["saved"][zi]) + 1,
             )
             if matched[k]:
-                mapping_full[str(sony_key)] = zed_val
+                mapping_full[str(plate_key)] = zed_val
             if use[k]:
-                mapping[str(sony_key)] = zed_val
+                mapping[str(plate_key)] = zed_val
             w.writerow(
                 [
                     int(s_saved[k]),
-                    sony_key - 1,
+                    plate_key - 1,
                     f"{s_times[k]:.6f}",
                     f"{target[k]:.6f}",
                     zed_val - 1,
@@ -905,7 +923,7 @@ def run_time_method(args):
     unmatched_in_window = int(np.sum(in_window & ~matched))
     res_used = residual[use] * 1000
     print(
-        f"\n  Mapping      : {len(mapping)} Sony frames in the active window "
+        f"\n  Mapping      : {len(mapping)} plate frames in the active window "
         f"({len(mapping_full)} in the whole overlap)"
     )
     if len(res_used):
@@ -918,7 +936,7 @@ def run_time_method(args):
         f"(dropped ZED frames), {int(np.sum(in_window & matched & dark))} in dark segments"
     )
     print(
-        f"  Repeated Sony frames mapped: {int(np.sum(use & dup))} (content one frame older; kept)"
+        f"  Repeated plate frames mapped: {int(np.sum(use & dup))} (content one frame older; kept)"
     )
 
     report.update(
@@ -929,8 +947,8 @@ def run_time_method(args):
             "motion_offset_s": mo["offset_s"] if mo else None,
             "drift": fit,
             "drift_windows": windows,
-            "overlap_sony_s": [s_lo, s_hi],
-            "active_window_sony_s": list(window),
+            "overlap_plate_s": [s_lo, s_hi],
+            "active_window_plate_s": list(window),
             "active_window_source": window_source,
             "guard_s": guard,
             "max_residual_ms_allowed": max_dt * 1000,
@@ -951,7 +969,7 @@ def run_time_method(args):
     save_json(os.path.join(out_dir, "sync_report.json"), report)
     write_plots(
         plot_dir,
-        sony,
+        plate,
         zed,
         seg_s,
         seg_z,
@@ -988,7 +1006,7 @@ def save_json(path, obj):
 
 
 def write_plots(
-    plot_dir, sony, zed, seg_s, seg_z, mo, window, windows, fit, residual, b0, disabled
+    plot_dir, plate, zed, seg_s, seg_z, mo, window, windows, fit, residual, b0, disabled
 ):
     if disabled:
         return
@@ -1000,7 +1018,7 @@ def write_plots(
     os.makedirs(plot_dir, exist_ok=True)
 
     fig, ax = plt.subplots(figsize=(20, 5))
-    ax.plot(sony["t"], sony["luma"], lw=0.8, label="Sony luma")
+    ax.plot(plate["t"], plate["luma"], lw=0.8, label="Plate luma")
     ax.plot(
         zed["t"] - b0,
         zed["luma"],
@@ -1013,7 +1031,7 @@ def write_plots(
     if window:
         for x in window:
             ax.axvline(x, color="g", ls="--")
-    ax.set_xlabel("Sony time (s)")
+    ax.set_xlabel("Plate time (s)")
     ax.set_ylabel("mean grey level")
     ax.set_title(
         f"Luma and cover events (offset {b0 * 1000:+.1f} ms); green = active window"
@@ -1071,9 +1089,9 @@ def write_plots(
                 "r-",
                 label=f"linear fit {fit['slope_ppm']:+.1f} ppm ({'applied' if fit['apply'] else 'not applied'})",
             )
-        half = 500.0 / sony["fps"]
-        ax.axhspan(-half, half, color="g", alpha=0.08, label="+- half a Sony frame")
-        ax.set_xlabel("Sony time (s)")
+        half = 500.0 / plate["fps"]
+        ax.axhspan(-half, half, color="g", alpha=0.08, label="+- half a plate frame")
+        ax.set_xlabel("Plate time (s)")
         ax.set_ylabel("offset - global offset (ms)")
         ax.set_title("Drift check: offset measured in sliding windows")
         ax.legend()
@@ -1087,7 +1105,7 @@ def write_plots(
         fig, ax = plt.subplots(figsize=(8, 4))
         ax.hist(residual * 1000, bins=60)
         ax.set_xlabel("ZED frame time - target time (ms)")
-        ax.set_ylabel("Sony frames")
+        ax.set_ylabel("Plate frames")
         ax.set_title("Mapping residuals in the active window")
         ax.grid(alpha=0.3)
         fig.savefig(
@@ -1130,11 +1148,11 @@ def run_dtw_method(args):
                         print(f"     Processed {i + 1} / {len(files)} frames")
         return np.array(features), files
 
-    ext_sony = os.path.join(BASE_DIR, "data", "extracted", args.dataset, "sony_rgb")
+    ext_plate = os.path.join(BASE_DIR, "data", "extracted", args.dataset, "plate_rgb")
     ext_zed = os.path.join(BASE_DIR, "data", "extracted", args.dataset, "zed_rgb")
     out_dir = os.path.join(BASE_DIR, "data", "json_output", args.dataset)
     os.makedirs(out_dir, exist_ok=True)
-    if not os.path.isdir(ext_sony) or not os.path.isdir(ext_zed):
+    if not os.path.isdir(ext_plate) or not os.path.isdir(ext_zed):
         sys.exit(f"[ERROR] Extracted directories not found for {args.dataset}.")
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"[INFO] Legacy DTW method, compute device: {device.type.upper()}")
@@ -1142,17 +1160,17 @@ def run_dtw_method(args):
     model = resnet18(weights=weights)
     model.fc = torch.nn.Identity()
     model = model.to(device)
-    sony_feats, _ = extract_features(ext_sony, model, weights.transforms(), device)
+    plate_feats, _ = extract_features(ext_plate, model, weights.transforms(), device)
     zed_feats, _ = extract_features(ext_zed, model, weights.transforms(), device)
-    if len(sony_feats) == 0 or len(zed_feats) == 0:
+    if len(plate_feats) == 0 or len(zed_feats) == 0:
         sys.exit("[ERROR] No images found to process.")
-    distance, path = fastdtw(sony_feats, zed_feats, dist=cosine)
+    distance, path = fastdtw(plate_feats, zed_feats, dist=cosine)
     print(f"  -> DTW Alignment Complete. Total Distance Cost: {distance:.4f}")
     mapping = {}
-    for sony_idx, zed_idx in path:
-        mapping[str(sony_idx + 1)] = int(
+    for plate_idx, zed_idx in path:
+        mapping[str(plate_idx + 1)] = int(
             zed_idx + 1
-        )  # the last ZED frame is kept per Sony frame
+        )  # the last ZED frame is kept per plate frame
     save_json(os.path.join(out_dir, "frame_mapping.json"), mapping)
     print(
         f"[SUCCESS] Frame mapping saved -> {os.path.join(out_dir, 'frame_mapping.json')}"
@@ -1160,7 +1178,7 @@ def run_dtw_method(args):
 
 
 def main():
-    p = argparse.ArgumentParser(description="Sony-to-ZED frame mapping.")
+    p = argparse.ArgumentParser(description="Plate-to-ZED frame mapping.")
     p.add_argument("--dataset", required=True)
     p.add_argument("--method", choices=["time", "dtw"], default="time")
     p.add_argument(
@@ -1182,10 +1200,10 @@ def main():
         help="shortest dark segment accepted as a cover event, seconds (default 0.25)",
     )
     p.add_argument(
-        "--dark-threshold-sony",
+        "--dark-threshold-plate",
         type=float,
         default=None,
-        help="luma below which a Sony frame is dark (default: 0.35 x median luma, max 40)",
+        help="luma below which a plate frame is dark (default: 0.35 x median luma, max 40)",
     )
     p.add_argument(
         "--dark-threshold-zed",
@@ -1212,14 +1230,14 @@ def main():
         "--offset",
         type=float,
         default=None,
-        help="manual offset in seconds (t_zed = t_sony + offset)",
+        help="manual offset in seconds (t_zed = t_plate + offset)",
     )
     p.add_argument(
         "--window",
         type=float,
         nargs=2,
         metavar=("START", "END"),
-        help="manual active window in Sony seconds",
+        help="manual active window in plate seconds",
     )
     p.add_argument(
         "--allow-full-overlap",
@@ -1237,6 +1255,18 @@ def main():
         type=float,
         default=40.0,
         help="window length of the drift check, seconds",
+    )
+    p.add_argument(
+        "--plate-clock",
+        choices=["index", "container"],
+        default="index",
+        help="plate time axis: frame index / fps (default) or the container timestamps "
+        "(for recordings with dropped frames recorded as gaps in the container timing)",
+    )
+    p.add_argument(
+        "--no-drift",
+        action="store_true",
+        help="never apply the linear drift correction (the drift check is still reported)",
     )
     p.add_argument("--no-plots", action="store_true")
     args = p.parse_args()

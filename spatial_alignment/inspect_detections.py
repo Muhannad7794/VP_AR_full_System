@@ -20,7 +20,7 @@ Outputs:
 
 Usage:
     python3 spatial_alignment/inspect_detections.py --dataset <name> [--workers 8]
-        [--still-sony <px>] [--still-zed <px>]
+        [--still-plate <px>] [--still-zed <px>]
 """
 
 import argparse
@@ -48,18 +48,18 @@ def _init_worker():
 
 
 def _detect_pair(job):
-    """Detects the board in the Sony and ZED images of one synced frame."""
-    name, sony_path, zed_path = job
-    sony, sony_size = cc.detect_image(_DETECTOR, sony_path)
+    """Detects the board in the plate camera and ZED images of one synced frame."""
+    name, plate_path, zed_path = job
+    plate, plate_size = cc.detect_image(_DETECTOR, plate_path)
     zed, zed_size = cc.detect_image(_DETECTOR, zed_path)
-    return name, sony, zed, sony_size, zed_size
+    return name, plate, zed, plate_size, zed_size
 
 
 def plot_timeline(frames, plots_dir):
     names = sorted(frames)
     idx = np.array([cc.frame_index(n) for n in names])
     fig, axes = plt.subplots(2, 1, figsize=(16, 7), sharex=True)
-    for ax, cam, label in zip(axes, cc.CAMERAS, ("Sony", "ZED")):
+    for ax, cam, label in zip(axes, cc.CAMERAS, ("Plate", "ZED")):
         counts = np.array(
             [len(frames[n][cam]["ids"]) if frames[n][cam] else 0 for n in names]
         )
@@ -108,10 +108,10 @@ def main():
         "--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1)
     )
     parser.add_argument(
-        "--still-sony",
+        "--still-plate",
         type=float,
         default=None,
-        help=f"Sony stillness threshold in pixels (default {cc.STILL_THRESHOLD_PX['sony']}).",
+        help=f"Plate stillness threshold in pixels (default {cc.STILL_THRESHOLD_PX['plate']}).",
     )
     parser.add_argument(
         "--still-zed",
@@ -122,14 +122,14 @@ def main():
     args = parser.parse_args()
 
     p = cc.paths(args.dataset)
-    sony_names = set(cc.frame_names(p["synced_sony"]))
+    plate_names = set(cc.frame_names(p["synced_plate"]))
     zed_names = set(cc.frame_names(p["synced_zed"]))
-    names = sorted(sony_names & zed_names)
+    names = sorted(plate_names & zed_names)
     if not names:
         raise SystemExit(
             f"[ERROR] No synced frame pairs in {p['synced']}. Run the temporal pipeline first."
         )
-    unpaired = len(sony_names ^ zed_names)
+    unpaired = len(plate_names ^ zed_names)
     if unpaired:
         print(
             f"[WARN] {unpaired} frames exist in only one camera folder and are ignored."
@@ -141,23 +141,23 @@ def main():
     jobs = [
         (
             n,
-            os.path.join(p["synced_sony"], n + ".png"),
+            os.path.join(p["synced_plate"], n + ".png"),
             os.path.join(p["synced_zed"], n + ".png"),
         )
         for n in names
     ]
     frames = {}
-    sizes = {"sony": set(), "zed": set()}
+    sizes = {"plate": set(), "zed": set()}
     t0 = time.time()
     with ProcessPoolExecutor(
         max_workers=args.workers, initializer=_init_worker
     ) as pool:
-        for k, (name, sony, zed, sony_size, zed_size) in enumerate(
+        for k, (name, plate, zed, plate_size, zed_size) in enumerate(
             pool.map(_detect_pair, jobs, chunksize=8)
         ):
-            frames[name] = {"sony": sony, "zed": zed}
-            if sony_size:
-                sizes["sony"].add(sony_size)
+            frames[name] = {"plate": plate, "zed": zed}
+            if plate_size:
+                sizes["plate"].add(plate_size)
             if zed_size:
                 sizes["zed"].add(zed_size)
             if (k + 1) % 500 == 0:
@@ -183,8 +183,8 @@ def main():
             for cam in cc.CAMERAS
         }
     thresholds = dict(cc.STILL_THRESHOLD_PX)
-    if args.still_sony is not None:
-        thresholds["sony"] = args.still_sony
+    if args.still_plate is not None:
+        thresholds["plate"] = args.still_plate
     if args.still_zed is not None:
         thresholds["zed"] = args.still_zed
     for name in names:
@@ -288,13 +288,13 @@ def main():
                 f"  {cam.upper():6s}{thresholds[cam]:10.2f}"
                 + "".join(f"{pc[str(q)]:8.2f}" for q in (5, 10, 25, 50, 75, 90))
             )
-    n_sony = summary["per_camera"]["sony"]["usable_and_still"]
+    n_plate = summary["per_camera"]["plate"]["usable_and_still"]
     n_zed = summary["per_camera"]["zed"]["usable_and_still"]
-    if n_sony >= 20 and n_zed < 0.5 * n_sony:
+    if n_plate >= 20 and n_zed < 0.5 * n_plate:
         print(
-            f"\n  [WARN] The ZED has far fewer still frames ({n_zed}) than the Sony ({n_sony}) although both see the\n"
+            f"\n  [WARN] The ZED has far fewer still frames ({n_zed}) than the plate camera ({n_plate}) although both see the\n"
             "         same board on a rigid rig. The ZED corner positions are probably noisier than the threshold\n"
-            "         allows. Compare the ZED percentiles above with the Sony ones and raise --still-zed if the ZED\n"
+            "         allows. Compare the ZED percentiles above with the plate camera ones and raise --still-zed if the ZED\n"
             "         noise floor (p5-p10) is close to its threshold."
         )
     print(
